@@ -49,6 +49,17 @@ function formatCrypto(value, currency) {
   }).format(value);
 }
 
+function formatRubles(value, fractionDigits = 0) {
+  return new Intl.NumberFormat("ru-RU", {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(value);
+}
+
+function coinName(currency) {
+  return { BTC: "Bitcoin", LTC: "Litecoin", USDT: "USDT (TRC20)" }[currency];
+}
+
 function verifyQuote(quoteToken, currency, botToken) {
   if (typeof quoteToken !== "string") return null;
   const [payload, receivedSignature] = quoteToken.split(".");
@@ -130,22 +141,32 @@ export default async function createOrderHandler(request) {
     }
     const totalRubles = Math.round(cryptoAmount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
     const orderId = `ORD-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const createdAt = new Date().toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
+    const markupRubles = cryptoAmount * rapiraRublesPerCoin * MARKUP_RATE;
     const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "Пользователь Telegram";
     const username = user.username ? ` (@${escapeHtml(user.username)})` : "";
     const text = [
-      `🆕 <b>Новая заявка ${escapeHtml(orderId)}</b>`,
-      `👤 Пользователь: <a href="tg://user?id=${Number(user.id)}">${escapeHtml(fullName)}</a>${username}`,
-      `🆔 Telegram ID: <code>${Number(user.id)}</code>`,
-      `💱 Валюта: <b>${currency}${currency === "USDT" ? " (TRC20)" : ""}</b>`,
+      `⌛ <b>Заявка №${escapeHtml(orderId)} создана</b>`,
+      "",
+      "📋 <b>Данные о заявке:</b>",
+      "",
+      `👤 Пользователь: <a href="tg://user?id=${Number(user.id)}">${escapeHtml(fullName)}</a>${username}; ID: <code>${Number(user.id)}</code>`,
+      `🪙 Монета: <b>${coinName(currency)}</b>`,
       `👛 Адрес кошелька: <code>${escapeHtml(address)}</code>`,
-      `💵 Сумма покупки: <code>${new Intl.NumberFormat("ru-RU").format(desiredRubles)} ₽</code>`,
-      `📤 К выдаче: <code>${formatCrypto(cryptoAmount, currency)} ${currency}</code>`,
-      `📊 Курс CoinGecko: <code>${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(marketRublesPerCoin)} ₽/${currency}</code>`,
-      `🏦 Курс Rapira: <code>${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(rapiraRublesPerCoin)} ₽/${currency}</code>`,
-      `➕ Надбавка: <code>25%</code>`,
-      `🧾 Комиссия: <code>100 ₽</code>`,
-      `💳 К оплате: <code>${new Intl.NumberFormat("ru-RU").format(totalRubles)} ₽</code>`,
-      `⏳ Статус: ожидает оплаты`,
+      `💰 Количество монеты: <code>${formatCrypto(cryptoAmount, currency)} ${currency}</code>`,
+      `💵 В рублях: <code>${formatRubles(desiredRubles)} ₽</code>`,
+      "",
+      "💳 Ссылка на оплату: пока не настроена",
+      "",
+      `🧾 Комиссия N: <code>${formatRubles(FIXED_FEE_RUB)} ₽</code>`,
+      `💸 FEE: <code>25%</code> (<code>${formatRubles(markupRubles, 2)} ₽</code>)`,
+      `📊 Курс CoinGecko: <code>${formatRubles(marketRublesPerCoin, 2)} ₽/${currency}</code>`,
+      `📈 Курс Rapira на момент сделки: <code>${formatRubles(rapiraRublesPerCoin, 2)} ₽/${currency}</code>`,
+      `💳 Сумма к оплате: <code>${formatRubles(totalRubles)} ₽</code>`,
+      `🔢 ID заявки: <code>${escapeHtml(orderId)}</code>`,
+      "",
+      `⌚ Время создания: <code>${escapeHtml(createdAt)}</code>`,
+      "💲 Оплачена: нет ❌",
     ].join("\n");
     let telegramResponse;
     try {
