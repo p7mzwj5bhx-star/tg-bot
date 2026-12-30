@@ -44,6 +44,7 @@ const MARKET_RATES_URL = "/api/market-rates";
 let selectedCurrency = "";
 let rapiraRublesPerCoin = null;
 let marketRublesPerCoin = null;
+let currentTotalRubles = null;
 let rateRequestId = 0;
 let amountMode = "crypto";
 
@@ -121,6 +122,7 @@ function coinPrecision() {
 }
 
 function clearAmountFields() {
+  currentTotalRubles = null;
   cryptoInput.value = "";
   rublesInput.value = "";
   cryptoResultValue.textContent = "—";
@@ -134,10 +136,11 @@ function syncFromCrypto() {
     totalValue.textContent = "— ₽";
     return;
   }
-  const amount = Number(cryptoInput.value);
+  const amount = Number(Number(cryptoInput.value).toFixed(coinPrecision()));
   if (!cryptoInput.value || !Number.isFinite(amount) || amount < 0) {
     rublesInput.value = "";
     cryptoResultValue.textContent = "—";
+    currentTotalRubles = null;
     totalValue.textContent = "— ₽";
     return;
   }
@@ -145,6 +148,7 @@ function syncFromCrypto() {
   const totalRubles = Math.round(amount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
   rublesInput.value = String(desiredRubles);
   cryptoResultValue.textContent = `${formatNumber(amount, coinPrecision())} ${selectedCurrency}`;
+  currentTotalRubles = totalRubles;
   totalValue.textContent = formatRubles(totalRubles);
 }
 
@@ -155,6 +159,7 @@ function syncFromRubles() {
     cryptoInput.value = "";
     cryptoResultValue.textContent = "—";
     amountError.hidden = true;
+    currentTotalRubles = null;
     totalValue.textContent = "— ₽";
     return;
   }
@@ -164,6 +169,7 @@ function syncFromRubles() {
     cryptoInput.value = "";
     cryptoResultValue.textContent = "—";
     amountError.hidden = true;
+    currentTotalRubles = null;
     totalValue.textContent = "— ₽";
     return;
   }
@@ -174,6 +180,7 @@ function syncFromRubles() {
   cryptoResultValue.textContent = `${cryptoInput.value} ${selectedCurrency}`;
   const roundedCryptoAmount = Number(cryptoInput.value);
   const totalRubles = Math.round(roundedCryptoAmount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
+  currentTotalRubles = totalRubles;
   totalValue.textContent = formatRubles(totalRubles);
 }
 
@@ -354,7 +361,7 @@ createRequestButton.addEventListener("click", async () => {
     return;
   }
   const enteredAmount = amountMode === "rubles" ? Number(rublesInput.value) : Number(cryptoInput.value);
-  if (!Number.isFinite(enteredAmount) || enteredAmount <= 0 || !rapiraRublesPerCoin || !marketRublesPerCoin) {
+  if (!Number.isFinite(enteredAmount) || enteredAmount <= 0 || !rapiraRublesPerCoin || !marketRublesPerCoin || !Number.isFinite(currentTotalRubles)) {
     rateStatus.textContent = "Введите сумму больше нуля и дождитесь загрузки курсов.";
     rateStatus.hidden = false;
     return;
@@ -373,9 +380,21 @@ createRequestButton.addEventListener("click", async () => {
         wallet: walletInput.value.trim(),
         amountMode,
         amount: enteredAmount,
+        expectedTotalRubles: currentTotalRubles,
       }),
     });
     const result = await response.json();
+    if (response.status === 409 && Number.isFinite(Number(result?.totalRubles))) {
+      rapiraRublesPerCoin = Number(result.rapiraRublesPerCoin);
+      marketRublesPerCoin = Number(result.marketRublesPerCoin);
+      rateValue.textContent = formatRate(rapiraRublesPerCoin);
+      marketRateValue.textContent = formatRate(marketRublesPerCoin);
+      if (amountMode === "rubles") syncFromRubles();
+      else syncFromCrypto();
+      rateStatus.textContent = `Курс обновился. Новая сумма: ${formatRubles(result.totalRubles)}. Проверьте её и нажмите «Создать заявку» ещё раз.`;
+      rateStatus.hidden = false;
+      return;
+    }
     if (!response.ok) throw new Error(result?.error || "Не удалось создать заявку.");
     successCrypto.textContent = `${result.cryptoAmount} ${selectedCurrency}`;
     successTotal.textContent = formatRubles(result.totalRubles);

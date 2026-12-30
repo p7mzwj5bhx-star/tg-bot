@@ -147,6 +147,17 @@ export default async function createOrderHandler(request) {
       return jsonError("Сумма слишком мала для расчёта.", 400);
     }
     const totalRubles = Math.round(cryptoAmount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
+    const expectedTotalRubles = Number(body.expectedTotalRubles);
+    if (!Number.isFinite(expectedTotalRubles) || expectedTotalRubles !== totalRubles) {
+      return Response.json({
+        error: "Курс изменился. Проверьте обновлённую сумму и подтвердите заявку повторно.",
+        cryptoAmount: formatCrypto(cryptoAmount, currency),
+        desiredRubles,
+        totalRubles,
+        rapiraRublesPerCoin,
+        marketRublesPerCoin,
+      }, { status: 409, headers: { "Cache-Control": "no-store" } });
+    }
     const orderId = `ORD-${randomUUID().slice(0, 8).toUpperCase()}`;
     const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "Пользователь Telegram";
     const username = user.username ? ` (@${escapeHtml(user.username)})` : "";
