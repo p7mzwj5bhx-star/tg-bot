@@ -96,9 +96,9 @@ async function getRates(currency, coinGeckoKey) {
 
 export default async function createOrderHandler(request) {
   if (request.method !== "POST") return jsonError("Method not allowed", 405);
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  const channelId = process.env.TELEGRAM_ORDERS_CHAT_ID;
-  const coinGeckoKey = process.env.COINGECKO_API_KEY;
+  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const channelId = process.env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
+  const coinGeckoKey = process.env.COINGECKO_API_KEY?.trim();
   if (!botToken || !channelId || !coinGeckoKey) {
     return jsonError("Сервер не настроен для создания заявок.", 503);
   }
