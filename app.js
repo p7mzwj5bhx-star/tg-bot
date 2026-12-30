@@ -76,7 +76,8 @@ async function loadRapiraRate(currency) {
     rateValue.textContent = formatRate(rublesPerCoin);
     cryptoInput.disabled = false;
     rublesInput.disabled = false;
-    syncFromCrypto();
+    if (amountMode === "rubles") syncFromRubles();
+    else syncFromCrypto();
   } catch (error) {
     if (requestId !== rateRequestId) return;
     console.error("Could not load Rapira rates", error);
