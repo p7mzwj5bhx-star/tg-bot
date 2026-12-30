@@ -132,6 +132,7 @@ h1 {
 .request-panel { margin-top: 24px; animation: appear 180ms ease-out; }
 .request-panel[hidden] { display: none; }
 .request-panel h2 { margin: 18px 0 16px; font-size: 21px; }
+.rate-status { margin: -7px 0 18px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .back-button {
   padding: 0;
   border: 0;
@@ -159,6 +160,9 @@ h1 {
 }
 .field input::placeholder { color: var(--muted); opacity: .8; }
 .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
+.field input[aria-invalid="true"] { border-color: #d64545; }
+.field input:disabled { opacity: .58; }
+.field-error { color: #c93434; font-size: 12px; font-weight: 500; line-height: 1.4; }
 .submit-button {
   min-height: 54px;
   margin-top: 6px;

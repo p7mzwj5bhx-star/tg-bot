@@ -50,20 +50,22 @@
         <section class="request-panel" id="request-panel" aria-labelledby="request-title" hidden>
           <button class="back-button" id="back-to-currencies" type="button">‹ Назад к валютам</button>
           <h2 id="request-title">Заявка</h2>
+          <p class="rate-status" id="rate-status" aria-live="polite">Загружаем курс Rapira…</p>
           <form id="request-form">
             <label class="field">
               <span>Адрес кошелька</span>
-              <input name="wallet" type="text" autocomplete="off" placeholder="Введите адрес кошелька" />
+              <input name="wallet" id="wallet-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Введите адрес кошелька" aria-describedby="wallet-error" />
+              <span class="field-error" id="wallet-error" aria-live="polite" hidden></span>
             </label>
             <label class="field">
               <span>Сумма в рублях</span>
-              <input name="rubles" type="number" inputmode="decimal" min="0" step="any" placeholder="0" />
+              <input name="rubles" id="rubles-input" type="number" inputmode="decimal" min="0" step="1" placeholder="0" disabled />
             </label>
             <label class="field">
-              <span>Сумма в крипте</span>
-              <input name="crypto" type="number" inputmode="decimal" min="0" step="any" placeholder="0" />
+              <span id="crypto-label">Сумма в крипте</span>
+              <input name="crypto" id="crypto-input" type="number" inputmode="decimal" min="0" step="any" placeholder="0" disabled />
             </label>
-            <button class="submit-button" type="button">Создать заявку</button>
+            <button class="submit-button" id="create-request" type="button">Создать заявку</button>
           </form>
         </section>
       </section>

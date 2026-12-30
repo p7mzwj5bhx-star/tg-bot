@@ -9,6 +9,202 @@ const buyButton = document.querySelector("#buy-button");
 const currencyOptions = document.querySelector("#currency-options");
 const requestPanel = document.querySelector("#request-panel");
 const requestTitle = document.querySelector("#request-title");
+const rateStatus = document.querySelector("#rate-status");
+const walletInput = document.querySelector("#wallet-input");
+const walletError = document.querySelector("#wallet-error");
+const rublesInput = document.querySelector("#rubles-input");
+const cryptoInput = document.querySelector("#crypto-input");
+const cryptoLabel = document.querySelector("#crypto-label");
+
+const MARKUP_RATE = 0.25;
+const FIXED_FEE_RUB = 100;
+const RAPIRA_RATES_URL = "https://api.rapira.net/open/market/rates";
+let selectedCurrency = "";
+let rublesPerCoin = null;
+let rateRequestId = 0;
+
+function parseRateRow(rates, pair) {
+  const row = rates.find((item) => String(item.symbol || "").toUpperCase() === pair);
+  const value = Number(row?.askPrice);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+async function loadRapiraRate(currency) {
+  const requestId = ++rateRequestId;
+  rateStatus.textContent = "Загружаем курс Rapira…";
+  rublesPerCoin = null;
+  rublesInput.disabled = true;
+  cryptoInput.disabled = true;
+
+  try {
+    const response = await fetch(RAPIRA_RATES_URL, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Rapira HTTP ${response.status}`);
+    const result = await response.json();
+    const rates = Array.isArray(result) ? result : result.data;
+    if (!Array.isArray(rates)) throw new Error("Rapira response has no rates");
+    if (requestId !== rateRequestId) return;
+
+    const usdtRub = parseRateRow(rates, "USDT/RUB");
+    const directRub = parseRateRow(rates, `${currency}/RUB`);
+    const coinUsdt = parseRateRow(rates, `${currency}/USDT`);
+    rublesPerCoin = currency === "USDT" ? usdtRub : (directRub || (coinUsdt && usdtRub ? coinUsdt * usdtRub : null));
+    if (!rublesPerCoin) throw new Error(`No Rapira rate for ${currency}`);
+
+    rateStatus.textContent = `Курс Rapira: ${formatNumber(rublesPerCoin, 2)} ₽ за 1 ${currency} · надбавка 25% + 100 ₽`;
+    rublesInput.disabled = false;
+    cryptoInput.disabled = false;
+    syncFromCrypto();
+  } catch (error) {
+    if (requestId !== rateRequestId) return;
+    console.error("Could not load Rapira rates", error);
+    rateStatus.textContent = "Не удалось загрузить курс Rapira. Проверьте соединение и попробуйте снова.";
+    rublesPerCoin = null;
+  }
+}
+
+function formatNumber(value, decimals) {
+  if (!Number.isFinite(value)) return "";
+  return value.toFixed(decimals).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+function coinPrecision() {
+  return selectedCurrency === "USDT" ? 6 : 8;
+}
+
+function clearAmountFields() {
+  rublesInput.value = "";
+  cryptoInput.value = "";
+}
+
+function syncFromCrypto() {
+  if (!rublesPerCoin) return;
+  const amount = Number(cryptoInput.value);
+  if (!cryptoInput.value || !Number.isFinite(amount) || amount < 0) {
+    rublesInput.value = "";
+    return;
+  }
+  rublesInput.value = String(Math.round(amount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB));
+}
+
+function syncFromRubles() {
+  if (!rublesPerCoin) return;
+  const amount = Number(rublesInput.value);
+  if (!rublesInput.value || !Number.isFinite(amount) || amount < 0) {
+    cryptoInput.value = "";
+    return;
+  }
+  const cryptoAmount = Math.max(0, (amount - FIXED_FEE_RUB) / (rublesPerCoin * (1 + MARKUP_RATE)));
+  cryptoInput.value = formatNumber(cryptoAmount, coinPrecision());
+}
+
+function decodeBase58(value) {
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let number = 0n;
+  for (const char of value) {
+    const digit = alphabet.indexOf(char);
+    if (digit < 0) return null;
+    number = number * 58n + BigInt(digit);
+  }
+  const bytes = [];
+  while (number > 0n) {
+    bytes.unshift(Number(number & 255n));
+    number >>= 8n;
+  }
+  for (const char of value) {
+    if (char !== "1") break;
+    bytes.unshift(0);
+  }
+  return new Uint8Array(bytes);
+}
+
+async function isValidBase58Check(value, versions) {
+  const decoded = decodeBase58(value);
+  if (!decoded || decoded.length !== 25 || !versions.includes(decoded[0])) return false;
+  const payload = decoded.slice(0, 21);
+  const checksum = decoded.slice(21);
+  const firstHash = await crypto.subtle.digest("SHA-256", payload);
+  const secondHash = await crypto.subtle.digest("SHA-256", firstHash);
+  return [...checksum].every((byte, index) => byte === new Uint8Array(secondHash)[index]);
+}
+
+const BECH32_CHARS = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+function bech32Polymod(values) {
+  const generators = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let checksum = 1;
+  for (const value of values) {
+    const top = checksum >>> 25;
+    checksum = ((checksum & 0x1ffffff) << 5) ^ value;
+    for (let index = 0; index < 5; index += 1) {
+      if ((top >>> index) & 1) checksum ^= generators[index];
+    }
+  }
+  return checksum >>> 0;
+}
+
+function isValidSegwitAddress(address, expectedHrp) {
+  if (address !== address.toLowerCase() && address !== address.toUpperCase()) return false;
+  const normalized = address.toLowerCase();
+  const separator = normalized.lastIndexOf("1");
+  if (separator < 1 || separator + 7 > normalized.length || normalized.length > 90) return false;
+  const hrp = normalized.slice(0, separator);
+  if (hrp !== expectedHrp) return false;
+  const data = [...normalized.slice(separator + 1)].map((char) => BECH32_CHARS.indexOf(char));
+  if (data.some((value) => value < 0)) return false;
+  const expandedHrp = [...hrp].map((char) => char.charCodeAt(0) >> 5)
+    .concat([0], [...hrp].map((char) => char.charCodeAt(0) & 31));
+  const checksum = bech32Polymod(expandedHrp.concat(data));
+  const payload = data.slice(0, -6);
+  const witnessVersion = payload[0];
+  if (witnessVersion === undefined || witnessVersion > 16) return false;
+  if ((witnessVersion === 0 && checksum !== 1) || (witnessVersion > 0 && checksum !== 0x2bc830a3)) return false;
+
+  const bits = payload.slice(1);
+  let accumulator = 0;
+  let bitCount = 0;
+  const program = [];
+  for (const value of bits) {
+    accumulator = (accumulator << 5) | value;
+    bitCount += 5;
+    while (bitCount >= 8) {
+      bitCount -= 8;
+      program.push((accumulator >>> bitCount) & 255);
+    }
+  }
+  if (bitCount >= 5 || ((accumulator << (8 - bitCount)) & 255) !== 0) return false;
+  return program.length >= 2 && program.length <= 40 && (witnessVersion !== 0 || [20, 32].includes(program.length));
+}
+
+async function isValidWallet(address, currency) {
+  const trimmed = address.trim();
+  if (currency === "BTC") {
+    return isValidSegwitAddress(trimmed, "bc") || await isValidBase58Check(trimmed, [0x00, 0x05]);
+  }
+  if (currency === "LTC") {
+    return isValidSegwitAddress(trimmed, "ltc") || await isValidBase58Check(trimmed, [0x30, 0x32]);
+  }
+  if (currency === "USDT") return isValidBase58Check(trimmed, [0x41]);
+  return false;
+}
+
+async function validateWallet() {
+  const address = walletInput.value.trim();
+  if (!address) {
+    walletInput.setAttribute("aria-invalid", "true");
+    walletError.textContent = "Введите адрес кошелька.";
+    walletError.hidden = false;
+    return false;
+  }
+  const currentAddress = address;
+  const valid = await isValidWallet(address, selectedCurrency);
+  if (walletInput.value.trim() !== currentAddress) return false;
+  walletInput.setAttribute("aria-invalid", String(!valid));
+  walletError.textContent = valid ? "" : `Адрес введён неверно для ${selectedCurrency}. Проверьте сеть и адрес.`;
+  walletError.hidden = valid;
+  return valid;
+}
 
 buyButton.addEventListener("click", () => {
   currencyOptions.hidden = !currencyOptions.hidden;
@@ -21,12 +217,32 @@ buyButton.addEventListener("click", () => {
 
 document.querySelectorAll(".currency-button").forEach((button) => {
   button.addEventListener("click", () => {
-    requestTitle.textContent = `Заявка на ${button.textContent.trim()}`;
+    const choice = button.textContent.trim();
+    selectedCurrency = choice === "USDT (TRC20)" ? "USDT" : choice;
+    requestTitle.textContent = `Заявка на ${choice}`;
+    cryptoLabel.textContent = `Сумма в крипте (${selectedCurrency})`;
     currencyOptions.hidden = true;
     requestPanel.hidden = false;
-    document.querySelector("#request-form input")?.focus();
+    walletInput.value = "";
+    walletInput.removeAttribute("aria-invalid");
+    walletError.hidden = true;
+    clearAmountFields();
+    loadRapiraRate(selectedCurrency);
+    walletInput.focus();
     if (telegram?.HapticFeedback) telegram.HapticFeedback.impactOccurred("light");
   });
+});
+
+cryptoInput.addEventListener("input", syncFromCrypto);
+rublesInput.addEventListener("input", syncFromRubles);
+walletInput.addEventListener("blur", () => {
+  if (walletInput.value.trim()) validateWallet();
+});
+
+document.querySelector("#create-request").addEventListener("click", async () => {
+  const isValid = await validateWallet();
+  if (!isValid) walletInput.focus();
+  if (telegram?.HapticFeedback) telegram.HapticFeedback.impactOccurred("light");
 });
 
 document.querySelector("#back-to-currencies").addEventListener("click", () => {
