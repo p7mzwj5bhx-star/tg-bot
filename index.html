@@ -98,6 +98,17 @@
             </section>
             <button class="submit-button" id="create-request" type="button">Создать заявку</button>
           </form>
+          <section class="request-success" id="request-success" aria-live="polite" hidden>
+            <div class="success-mark" aria-hidden="true">✓</div>
+            <h2>Заявка успешно создана</h2>
+            <p class="success-message">После оплаты отправьте чек оператору.</p>
+            <div class="success-amounts">
+              <div><span>Вы получите</span><strong id="success-crypto">—</strong></div>
+              <div><span>Сумма к оплате</span><strong id="success-total">—</strong></div>
+            </div>
+            <button class="submit-button" id="pay-button" type="button" disabled>Оплатить</button>
+            <p class="payment-note">Способ оплаты пока не настроен.</p>
+          </section>
         </section>
       </section>
       <footer>Мы рядом, если понадобится помощь</footer>

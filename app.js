@@ -30,6 +30,11 @@ const rateValue = document.querySelector("#rate-value");
 const marketRateValue = document.querySelector("#market-rate-value");
 const marketRateCoin = document.querySelector("#market-rate-coin");
 const totalValue = document.querySelector("#total-value");
+const requestForm = document.querySelector("#request-form");
+const createRequestButton = document.querySelector("#create-request");
+const requestSuccess = document.querySelector("#request-success");
+const successCrypto = document.querySelector("#success-crypto");
+const successTotal = document.querySelector("#success-total");
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
@@ -321,6 +326,8 @@ document.querySelectorAll(".currency-button").forEach((button) => {
     renderAmountMode();
     currencyOptions.hidden = true;
     requestPanel.hidden = false;
+    requestForm.hidden = false;
+    requestSuccess.hidden = true;
     walletInput.value = "";
     walletInput.removeAttribute("aria-invalid");
     walletError.hidden = true;
@@ -339,9 +346,48 @@ walletInput.addEventListener("blur", () => {
   if (walletInput.value.trim()) validateWallet();
 });
 
-document.querySelector("#create-request").addEventListener("click", async () => {
+createRequestButton.addEventListener("click", async () => {
+  if (createRequestButton.disabled) return;
   const isValid = await validateWallet();
-  if (!isValid) walletInput.focus();
+  if (!isValid) {
+    walletInput.focus();
+    return;
+  }
+  const enteredAmount = amountMode === "rubles" ? Number(rublesInput.value) : Number(cryptoInput.value);
+  if (!Number.isFinite(enteredAmount) || enteredAmount <= 0 || !rapiraRublesPerCoin || !marketRublesPerCoin) {
+    rateStatus.textContent = "Введите сумму больше нуля и дождитесь загрузки курсов.";
+    rateStatus.hidden = false;
+    return;
+  }
+
+  createRequestButton.disabled = true;
+  createRequestButton.textContent = "Создаём заявку…";
+  rateStatus.hidden = true;
+  try {
+    const response = await fetch("/api/create-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        initData: telegram?.initData || "",
+        currency: selectedCurrency,
+        wallet: walletInput.value.trim(),
+        amountMode,
+        amount: enteredAmount,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result?.error || "Не удалось создать заявку.");
+    successCrypto.textContent = `${result.cryptoAmount} ${selectedCurrency}`;
+    successTotal.textContent = formatRubles(result.totalRubles);
+    requestForm.hidden = true;
+    requestSuccess.hidden = false;
+  } catch (error) {
+    rateStatus.textContent = error.message || "Не удалось создать заявку. Попробуйте ещё раз.";
+    rateStatus.hidden = false;
+  } finally {
+    createRequestButton.disabled = false;
+    createRequestButton.textContent = "Создать заявку";
+  }
   if (telegram?.HapticFeedback) telegram.HapticFeedback.impactOccurred("light");
 });
 
