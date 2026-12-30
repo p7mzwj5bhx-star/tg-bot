@@ -57,18 +57,26 @@ function formatCrypto(value, currency) {
 
 async function getRates(currency, coinGeckoKey) {
   const coinId = COIN_IDS[currency];
-  const [rapiraResponse, marketResponse] = await Promise.all([
-    fetch("https://api.rapira.net/open/market/rates", {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    }),
-    fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coinId}&vs_currencies=rub`, {
-      headers: { Accept: "application/json", "x-cg-demo-api-key": coinGeckoKey },
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    }),
-  ]);
+  let rapiraResponse;
+  let marketResponse;
+  try {
+    [rapiraResponse, marketResponse] = await Promise.all([
+      fetch("https://api.rapira.net/open/market/rates", {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(3500),
+        cache: "no-store",
+      }),
+      fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coinId}&vs_currencies=rub`, {
+        headers: { Accept: "application/json", "x-cg-demo-api-key": coinGeckoKey },
+        signal: AbortSignal.timeout(3500),
+        cache: "no-store",
+      }),
+    ]);
+  } catch (error) {
+    throw new Error(error?.name === "TimeoutError" || /timeout/i.test(error?.message || "")
+      ? "Сервис курсов не ответил вовремя. Повторите попытку."
+      : "Не удалось подключиться к сервису курсов.");
+  }
   if (!rapiraResponse.ok || !marketResponse.ok) throw new Error("Не удалось обновить курсы для заявки.");
   const rapiraResult = await rapiraResponse.json();
   const marketResult = await marketResponse.json();
@@ -156,12 +164,20 @@ export default async function createOrderHandler(request) {
       `К оплате: <b>${new Intl.NumberFormat("ru-RU").format(totalRubles)} ₽</b>`,
       `Статус: ожидает оплаты`,
     ].join("\n");
-    const telegramResponse = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: channelId, text, parse_mode: "HTML", disable_web_page_preview: true }),
-      signal: AbortSignal.timeout(10000),
-    });
+    let telegramResponse;
+    try {
+      telegramResponse = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: channelId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+        signal: AbortSignal.timeout(4500),
+      });
+    } catch (error) {
+      const timedOut = error?.name === "TimeoutError" || /timeout/i.test(error?.message || "");
+      return jsonError(timedOut
+        ? "Telegram не ответил вовремя. Заявка не подтверждена, попробуйте повторить отправку."
+        : "Не удалось подключиться к Telegram. Заявка не подтверждена.", 502);
+    }
     const telegramResult = await telegramResponse.json();
     if (!telegramResponse.ok || !telegramResult.ok) {
       console.error("Telegram order post failed", telegramResult.description || telegramResponse.status);
