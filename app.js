@@ -12,8 +12,19 @@ const requestTitle = document.querySelector("#request-title");
 const rateStatus = document.querySelector("#rate-status");
 const walletInput = document.querySelector("#wallet-input");
 const walletError = document.querySelector("#wallet-error");
+const amountModeButtons = {
+  crypto: document.querySelector("#mode-crypto"),
+  rubles: document.querySelector("#mode-rubles"),
+};
+const cryptoField = document.querySelector("#crypto-field");
+const rublesField = document.querySelector("#rubles-field");
 const cryptoInput = document.querySelector("#crypto-input");
+const rublesInput = document.querySelector("#rubles-input");
 const cryptoLabel = document.querySelector("#crypto-label");
+const cryptoResultRow = document.querySelector("#crypto-result-row");
+const cryptoResultLabel = document.querySelector("#crypto-result-label");
+const cryptoResultValue = document.querySelector("#crypto-result-value");
+const amountError = document.querySelector("#amount-error");
 const rateLabel = document.querySelector("#rate-label");
 const rateValue = document.querySelector("#rate-value");
 const totalValue = document.querySelector("#total-value");
@@ -25,6 +36,7 @@ const RAPIRA_RATES_URL = "/api/rates";
 let selectedCurrency = "";
 let rublesPerCoin = null;
 let rateRequestId = 0;
+let amountMode = "crypto";
 
 function parseRateRow(rates, pair) {
   const row = rates.find((item) => String(item.symbol || "").toUpperCase() === pair);
@@ -38,6 +50,7 @@ async function loadRapiraRate(currency) {
   rateStatus.hidden = false;
   rublesPerCoin = null;
   cryptoInput.disabled = true;
+  rublesInput.disabled = true;
   rateValue.textContent = "—";
   totalValue.textContent = "— ₽";
 
@@ -62,6 +75,7 @@ async function loadRapiraRate(currency) {
     rateStatus.hidden = true;
     rateValue.textContent = formatRate(rublesPerCoin);
     cryptoInput.disabled = false;
+    rublesInput.disabled = false;
     syncFromCrypto();
   } catch (error) {
     if (requestId !== rateRequestId) return;
@@ -90,21 +104,77 @@ function coinPrecision() {
 
 function clearAmountFields() {
   cryptoInput.value = "";
+  rublesInput.value = "";
+  cryptoResultValue.textContent = "—";
+  amountError.hidden = true;
   totalValue.textContent = "— ₽";
 }
 
 function syncFromCrypto() {
+  amountError.hidden = true;
   if (!rublesPerCoin) {
     totalValue.textContent = "— ₽";
     return;
   }
   const amount = Number(cryptoInput.value);
   if (!cryptoInput.value || !Number.isFinite(amount) || amount < 0) {
+    rublesInput.value = "";
+    cryptoResultValue.textContent = "—";
     totalValue.textContent = "— ₽";
     return;
   }
   const totalRubles = Math.round(amount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
+  rublesInput.value = String(totalRubles);
+  cryptoResultValue.textContent = `${formatNumber(amount, coinPrecision())} ${selectedCurrency}`;
   totalValue.textContent = formatRubles(totalRubles);
+}
+
+function syncFromRubles() {
+  if (!rublesPerCoin) return;
+  const amount = Number(rublesInput.value);
+  if (!rublesInput.value || !Number.isFinite(amount) || amount < 0) {
+    cryptoInput.value = "";
+    cryptoResultValue.textContent = "—";
+    amountError.hidden = true;
+    totalValue.textContent = "— ₽";
+    return;
+  }
+
+  const totalRubles = Math.round(amount);
+  if (totalRubles <= FIXED_FEE_RUB) {
+    cryptoInput.value = "";
+    cryptoResultValue.textContent = "—";
+    amountError.textContent = `Сумма должна быть больше ${FIXED_FEE_RUB} ₽.`;
+    amountError.hidden = false;
+    totalValue.textContent = "— ₽";
+    return;
+  }
+
+  amountError.hidden = true;
+  const cryptoAmount = (totalRubles - FIXED_FEE_RUB) / (rublesPerCoin * (1 + MARKUP_RATE));
+  cryptoInput.value = formatNumber(cryptoAmount, coinPrecision());
+  cryptoResultValue.textContent = `${cryptoInput.value} ${selectedCurrency}`;
+  totalValue.textContent = formatRubles(totalRubles);
+}
+
+function renderAmountMode() {
+  const isCryptoMode = amountMode === "crypto";
+  cryptoField.hidden = !isCryptoMode;
+  rublesField.hidden = isCryptoMode;
+  cryptoResultRow.hidden = isCryptoMode;
+  amountModeButtons.crypto.setAttribute("aria-pressed", String(isCryptoMode));
+  amountModeButtons.rubles.setAttribute("aria-pressed", String(!isCryptoMode));
+  amountModeButtons.crypto.classList.toggle("is-active", isCryptoMode);
+  amountModeButtons.rubles.classList.toggle("is-active", !isCryptoMode);
+  amountModeButtons.crypto.textContent = `В ${selectedCurrency || "BTC"}`;
+}
+
+function setAmountMode(mode) {
+  amountMode = mode;
+  renderAmountMode();
+  if (amountMode === "crypto") syncFromCrypto();
+  else syncFromRubles();
+  (amountMode === "crypto" ? cryptoInput : rublesInput).focus();
 }
 
 function decodeBase58(value) {
@@ -229,7 +299,10 @@ document.querySelectorAll(".currency-button").forEach((button) => {
     requestTitle.textContent = `Заявка на ${choice}`;
     cryptoLabel.textContent = `Сумма ${selectedCurrency}`;
     rateLabel.textContent = `Курс, ₽ за ${selectedCurrency}`;
+    cryptoResultLabel.textContent = `Вы получите ${selectedCurrency}`;
     cryptoInput.step = selectedCurrency === "USDT" ? "0.000001" : "0.00000001";
+    amountMode = "crypto";
+    renderAmountMode();
     currencyOptions.hidden = true;
     requestPanel.hidden = false;
     walletInput.value = "";
@@ -243,6 +316,9 @@ document.querySelectorAll(".currency-button").forEach((button) => {
 });
 
 cryptoInput.addEventListener("input", syncFromCrypto);
+rublesInput.addEventListener("input", syncFromRubles);
+amountModeButtons.crypto.addEventListener("click", () => setAmountMode("crypto"));
+amountModeButtons.rubles.addEventListener("click", () => setAmountMode("rubles"));
 walletInput.addEventListener("blur", () => {
   if (walletInput.value.trim()) validateWallet();
 });

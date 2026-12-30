@@ -57,11 +57,24 @@
               <input name="wallet" id="wallet-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Введите адрес кошелька" aria-describedby="wallet-error" />
               <span class="field-error" id="wallet-error" aria-live="polite" hidden></span>
             </label>
-            <label class="field">
+            <div class="amount-mode" role="group" aria-label="В какой валюте указать сумму">
+              <button class="mode-button is-active" id="mode-crypto" type="button" aria-pressed="true">В BTC</button>
+              <button class="mode-button" id="mode-rubles" type="button" aria-pressed="false">В рублях</button>
+            </div>
+            <label class="field" id="crypto-field">
               <span id="crypto-label">Сумма BTC</span>
               <input name="crypto" id="crypto-input" type="number" inputmode="decimal" min="0" step="0.00000001" placeholder="0" disabled />
             </label>
+            <label class="field" id="rubles-field" hidden>
+              <span>Сумма в рублях</span>
+              <input name="rubles" id="rubles-input" type="number" inputmode="numeric" min="0" step="1" placeholder="0" disabled />
+              <span class="field-error" id="amount-error" aria-live="polite" hidden></span>
+            </label>
             <section class="calculation" aria-label="Расчёт суммы к оплате">
+              <div class="calculation-row" id="crypto-result-row" hidden>
+                <span id="crypto-result-label">Вы получите BTC</span>
+                <output id="crypto-result-value">—</output>
+              </div>
               <div class="calculation-row">
                 <span id="rate-label">Курс, ₽ за BTC</span>
                 <output id="rate-value">—</output>
