@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f7fb" />
+    <meta name="description" content="Мини-приложение для покупок и связи с оператором." />
+    <title>Магазин</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <main class="screen">
+      <section class="welcome" aria-labelledby="welcome-title">
+        <div class="mark" aria-hidden="true">М</div>
+        <p class="eyebrow">Добро пожаловать</p>
+        <h1 id="welcome-title">Чем можем помочь?</h1>
+        <p class="intro">Выберите, что хотите сделать</p>
+
+        <div class="actions">
+          <button class="action action-primary" id="buy-button" type="button">
+            <span class="action-icon" aria-hidden="true">↗</span>
+            <span class="action-copy">
+              <span class="action-title">Купить</span>
+              <span class="action-note">Перейти к покупкам</span>
+            </span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </button>
+
+          <button class="action action-secondary" id="operator-button" type="button">
+            <span class="action-icon chat-icon" aria-hidden="true">···</span>
+            <span class="action-copy">
+              <span class="action-title">Связаться с оператором</span>
+              <span class="action-note">Ответим на ваши вопросы</span>
+            </span>
+            <span class="chevron" aria-hidden="true">›</span>
+          </button>
+        </div>
+      </section>
+      <footer>Мы рядом, если понадобится помощь</footer>
+    </main>
+  </body>
+</html>
