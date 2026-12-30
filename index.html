@@ -19,7 +19,7 @@
         <p class="intro">Выберите, что хотите сделать</p>
 
         <div class="actions">
-          <button class="action action-primary" id="buy-button" type="button">
+          <button class="action action-primary" id="buy-button" type="button" aria-expanded="false" aria-controls="currency-options">
             <span class="action-icon" aria-hidden="true">↗</span>
             <span class="action-copy">
               <span class="action-title">Купить</span>
@@ -37,6 +37,15 @@
             <span class="chevron" aria-hidden="true">›</span>
           </button>
         </div>
+
+        <section class="currency-panel" id="currency-options" aria-labelledby="currency-title" hidden>
+          <h2 id="currency-title">Выберите валюту</h2>
+          <div class="currency-list">
+            <button class="currency-button" type="button">BTC</button>
+            <button class="currency-button" type="button">LTC</button>
+            <button class="currency-button" type="button">USDT (TRC20)</button>
+          </div>
+        </section>
       </section>
       <footer>Мы рядом, если понадобится помощь</footer>
     </main>
