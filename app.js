@@ -27,14 +27,18 @@ const cryptoResultValue = document.querySelector("#crypto-result-value");
 const amountError = document.querySelector("#amount-error");
 const rateLabel = document.querySelector("#rate-label");
 const rateValue = document.querySelector("#rate-value");
+const marketRateValue = document.querySelector("#market-rate-value");
+const marketRateCoin = document.querySelector("#market-rate-coin");
 const totalValue = document.querySelector("#total-value");
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
 // Served by the same-origin serverless function at /api/rates.
 const RAPIRA_RATES_URL = "/api/rates";
+const MARKET_RATES_URL = "/api/market-rates";
 let selectedCurrency = "";
-let rublesPerCoin = null;
+let rapiraRublesPerCoin = null;
+let marketRublesPerCoin = null;
 let rateRequestId = 0;
 let amountMode = "crypto";
 
@@ -48,19 +52,23 @@ async function loadRapiraRate(currency) {
   const requestId = ++rateRequestId;
   rateStatus.textContent = "Загружаем курс Rapira…";
   rateStatus.hidden = false;
-  rublesPerCoin = null;
+  rapiraRublesPerCoin = null;
+  marketRublesPerCoin = null;
   cryptoInput.disabled = true;
   rublesInput.disabled = true;
   rateValue.textContent = "—";
+  marketRateValue.textContent = "—";
   totalValue.textContent = "— ₽";
 
   try {
-    const response = await fetch(RAPIRA_RATES_URL, {
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-    });
+    const [response, marketResponse] = await Promise.all([
+      fetch(RAPIRA_RATES_URL, { headers: { Accept: "application/json" }, cache: "no-store" }),
+      fetch(`${MARKET_RATES_URL}?currency=${encodeURIComponent(currency)}`, { headers: { Accept: "application/json" }, cache: "no-store" }),
+    ]);
     if (!response.ok) throw new Error(`Rates proxy HTTP ${response.status}`);
+    if (!marketResponse.ok) throw new Error(`Market rates proxy HTTP ${marketResponse.status}`);
     const result = await response.json();
+    const marketResult = await marketResponse.json();
     const rates = Array.isArray(result) ? result : result.data;
     if (!Array.isArray(rates)) throw new Error("Rapira response has no rates");
     if (requestId !== rateRequestId) return;
@@ -68,12 +76,15 @@ async function loadRapiraRate(currency) {
     const usdtRub = parseRateRow(rates, "USDT/RUB");
     const directRub = parseRateRow(rates, `${currency}/RUB`);
     const coinUsdt = parseRateRow(rates, `${currency}/USDT`);
-    rublesPerCoin = currency === "USDT" ? usdtRub : (directRub || (coinUsdt && usdtRub ? coinUsdt * usdtRub : null));
-    if (!rublesPerCoin) throw new Error(`No Rapira rate for ${currency}`);
+    rapiraRublesPerCoin = currency === "USDT" ? usdtRub : (directRub || (coinUsdt && usdtRub ? coinUsdt * usdtRub : null));
+    marketRublesPerCoin = Number(marketResult?.priceRub);
+    if (!rapiraRublesPerCoin) throw new Error(`No Rapira rate for ${currency}`);
+    if (!Number.isFinite(marketRublesPerCoin) || marketRublesPerCoin <= 0) throw new Error(`No market rate for ${currency}`);
 
     rateStatus.textContent = "";
     rateStatus.hidden = true;
-    rateValue.textContent = formatRate(rublesPerCoin);
+    rateValue.textContent = formatRate(rapiraRublesPerCoin);
+    marketRateValue.textContent = formatRate(marketRublesPerCoin);
     cryptoInput.disabled = false;
     rublesInput.disabled = false;
     if (amountMode === "rubles") syncFromRubles();
@@ -81,8 +92,9 @@ async function loadRapiraRate(currency) {
   } catch (error) {
     if (requestId !== rateRequestId) return;
     console.error("Could not load Rapira rates", error);
-    rateStatus.textContent = "Не удалось загрузить курс Rapira. Убедитесь, что приложение открыто через сервер с API-прокси.";
-    rublesPerCoin = null;
+    rateStatus.textContent = "Не удалось загрузить курсы. Откройте приложение через Netlify и попробуйте снова.";
+    rapiraRublesPerCoin = null;
+    marketRublesPerCoin = null;
   }
 }
 
@@ -113,7 +125,7 @@ function clearAmountFields() {
 
 function syncFromCrypto() {
   amountError.hidden = true;
-  if (!rublesPerCoin) {
+  if (!rapiraRublesPerCoin || !marketRublesPerCoin) {
     totalValue.textContent = "— ₽";
     return;
   }
@@ -124,15 +136,15 @@ function syncFromCrypto() {
     totalValue.textContent = "— ₽";
     return;
   }
-  const desiredRubles = Math.round(amount * rublesPerCoin);
-  const totalRubles = Math.round(amount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
+  const desiredRubles = Math.round(amount * marketRublesPerCoin);
+  const totalRubles = Math.round(amount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
   rublesInput.value = String(desiredRubles);
   cryptoResultValue.textContent = `${formatNumber(amount, coinPrecision())} ${selectedCurrency}`;
   totalValue.textContent = formatRubles(totalRubles);
 }
 
 function syncFromRubles() {
-  if (!rublesPerCoin) return;
+  if (!rapiraRublesPerCoin || !marketRublesPerCoin) return;
   const amount = Number(rublesInput.value);
   if (!rublesInput.value || !Number.isFinite(amount) || amount < 0) {
     cryptoInput.value = "";
@@ -152,11 +164,11 @@ function syncFromRubles() {
   }
 
   amountError.hidden = true;
-  const cryptoAmount = desiredRubles / rublesPerCoin;
+  const cryptoAmount = desiredRubles / marketRublesPerCoin;
   cryptoInput.value = formatNumber(cryptoAmount, coinPrecision());
   cryptoResultValue.textContent = `${cryptoInput.value} ${selectedCurrency}`;
   const roundedCryptoAmount = Number(cryptoInput.value);
-  const totalRubles = Math.round(roundedCryptoAmount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
+  const totalRubles = Math.round(roundedCryptoAmount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
   totalValue.textContent = formatRubles(totalRubles);
 }
 
@@ -302,6 +314,7 @@ document.querySelectorAll(".currency-button").forEach((button) => {
     requestTitle.textContent = `Заявка на ${choice}`;
     cryptoLabel.textContent = `Сумма ${selectedCurrency}`;
     rateLabel.textContent = `Курс, ₽ за ${selectedCurrency}`;
+    marketRateCoin.textContent = selectedCurrency;
     cryptoResultLabel.textContent = `Вы получите ${selectedCurrency}`;
     cryptoInput.step = selectedCurrency === "USDT" ? "0.000001" : "0.00000001";
     amountMode = "crypto";
