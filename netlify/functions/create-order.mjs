@@ -165,7 +165,8 @@ export default async function createOrderHandler(request) {
     const telegramResult = await telegramResponse.json();
     if (!telegramResponse.ok || !telegramResult.ok) {
       console.error("Telegram order post failed", telegramResult.description || telegramResponse.status);
-      return jsonError("Не получилось отправить заявку в канал. Проверьте настройки бота и канала.", 502);
+      const reason = telegramResult.description || `HTTP ${telegramResponse.status}`;
+      return jsonError(`Telegram не принял заявку: ${reason}`, 502);
     }
     return Response.json({
       orderId,
