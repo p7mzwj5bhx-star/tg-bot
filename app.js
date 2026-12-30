@@ -18,7 +18,8 @@ const cryptoLabel = document.querySelector("#crypto-label");
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
-const RAPIRA_RATES_URL = "https://api.rapira.net/open/market/rates";
+// Served by the same-origin Vercel Function in /api/rates.mjs.
+const RAPIRA_RATES_URL = "/api/rates";
 let selectedCurrency = "";
 let rublesPerCoin = null;
 let rateRequestId = 0;
@@ -41,7 +42,7 @@ async function loadRapiraRate(currency) {
       headers: { Accept: "application/json" },
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`Rapira HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`Rates proxy HTTP ${response.status}`);
     const result = await response.json();
     const rates = Array.isArray(result) ? result : result.data;
     if (!Array.isArray(rates)) throw new Error("Rapira response has no rates");
@@ -60,7 +61,7 @@ async function loadRapiraRate(currency) {
   } catch (error) {
     if (requestId !== rateRequestId) return;
     console.error("Could not load Rapira rates", error);
-    rateStatus.textContent = "Не удалось загрузить курс Rapira. Проверьте соединение и попробуйте снова.";
+    rateStatus.textContent = "Не удалось загрузить курс Rapira. Убедитесь, что приложение открыто через сервер с API-прокси.";
     rublesPerCoin = null;
   }
 }
