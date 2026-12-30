@@ -81,10 +81,10 @@ function verifyQuote(quoteToken, currency, botToken) {
   }
 }
 
-export default async function createOrderHandler(request) {
+export default async function createOrderHandler(request, env = process.env) {
   if (request.method !== "POST") return jsonError("Method not allowed", 405);
-  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
-  const channelId = process.env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
+  const channelId = env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
   if (!botToken || !channelId) {
     return jsonError("Сервер не настроен для создания заявок.", 503);
   }

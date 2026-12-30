@@ -6,15 +6,15 @@ const COIN_IDS = {
   USDT: "tether",
 };
 
-export default async function marketRatesHandler(request) {
+export default async function marketRatesHandler(request, env = process.env) {
   const url = new URL(request.url);
   const currency = url.searchParams.get("currency");
   const coinId = COIN_IDS[currency];
   if (!coinId) {
     return Response.json({ error: "Unsupported currency" }, { status: 400 });
   }
-  const apiKey = process.env.COINGECKO_API_KEY?.trim();
-  const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const apiKey = env.COINGECKO_API_KEY?.trim();
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
   if (!apiKey || !botToken) {
     return Response.json({ error: "Ключ CoinGecko или токен бота не настроен." }, { status: 503 });
   }

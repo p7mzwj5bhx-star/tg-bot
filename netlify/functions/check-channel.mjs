@@ -9,12 +9,12 @@ async function telegramCall(token, method, body) {
   return response.json();
 }
 
-export default async function checkChannelHandler(request) {
+export default async function checkChannelHandler(request, env = process.env) {
   if (request.method !== "GET") {
     return Response.json({ ok: false, error: "Method not allowed" }, { status: 405 });
   }
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-  const channelId = process.env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
+  const token = env.TELEGRAM_BOT_TOKEN?.trim();
+  const channelId = env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
   if (!token || !channelId) {
     return Response.json({ ok: false, error: "TELEGRAM_BOT_TOKEN или TELEGRAM_ORDERS_CHAT_ID не заданы" }, { status: 503 });
   }
