@@ -163,6 +163,12 @@ h1 {
 .field input[aria-invalid="true"] { border-color: #d64545; }
 .field input:disabled { opacity: .58; }
 .field-error { color: #c93434; font-size: 12px; font-weight: 500; line-height: 1.4; }
+.calculation { display: grid; gap: 12px; margin-top: 2px; }
+.calculation-row { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
+.calculation-row output { color: var(--text); font-weight: 600; text-align: right; }
+.total-row { display: grid; gap: 8px; margin-top: 3px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--text); }
+.total-row span { font-size: 14px; font-weight: 650; }
+.total-row output { color: var(--accent); font-size: clamp(24px, 6vw, 30px); font-weight: 750; line-height: 1.1; }
 .submit-button {
   min-height: 54px;
   margin-top: 6px;

@@ -12,13 +12,15 @@ const requestTitle = document.querySelector("#request-title");
 const rateStatus = document.querySelector("#rate-status");
 const walletInput = document.querySelector("#wallet-input");
 const walletError = document.querySelector("#wallet-error");
-const rublesInput = document.querySelector("#rubles-input");
 const cryptoInput = document.querySelector("#crypto-input");
 const cryptoLabel = document.querySelector("#crypto-label");
+const rateLabel = document.querySelector("#rate-label");
+const rateValue = document.querySelector("#rate-value");
+const totalValue = document.querySelector("#total-value");
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
-// Served by the same-origin Vercel Function in /api/rates.mjs.
+// Served by the same-origin serverless function at /api/rates.
 const RAPIRA_RATES_URL = "/api/rates";
 let selectedCurrency = "";
 let rublesPerCoin = null;
@@ -33,9 +35,11 @@ function parseRateRow(rates, pair) {
 async function loadRapiraRate(currency) {
   const requestId = ++rateRequestId;
   rateStatus.textContent = "Загружаем курс Rapira…";
+  rateStatus.hidden = false;
   rublesPerCoin = null;
-  rublesInput.disabled = true;
   cryptoInput.disabled = true;
+  rateValue.textContent = "—";
+  totalValue.textContent = "— ₽";
 
   try {
     const response = await fetch(RAPIRA_RATES_URL, {
@@ -54,8 +58,9 @@ async function loadRapiraRate(currency) {
     rublesPerCoin = currency === "USDT" ? usdtRub : (directRub || (coinUsdt && usdtRub ? coinUsdt * usdtRub : null));
     if (!rublesPerCoin) throw new Error(`No Rapira rate for ${currency}`);
 
-    rateStatus.textContent = `Курс Rapira: ${formatNumber(rublesPerCoin, 2)} ₽ за 1 ${currency} · надбавка 25% + 100 ₽`;
-    rublesInput.disabled = false;
+    rateStatus.textContent = "";
+    rateStatus.hidden = true;
+    rateValue.textContent = formatRate(rublesPerCoin);
     cryptoInput.disabled = false;
     syncFromCrypto();
   } catch (error) {
@@ -71,34 +76,35 @@ function formatNumber(value, decimals) {
   return value.toFixed(decimals).replace(/0+$/, "").replace(/\.$/, "");
 }
 
+function formatRate(value) {
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(value);
+}
+
+function formatRubles(value) {
+  return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 }).format(value)} ₽`;
+}
+
 function coinPrecision() {
   return selectedCurrency === "USDT" ? 6 : 8;
 }
 
 function clearAmountFields() {
-  rublesInput.value = "";
   cryptoInput.value = "";
+  totalValue.textContent = "— ₽";
 }
 
 function syncFromCrypto() {
-  if (!rublesPerCoin) return;
+  if (!rublesPerCoin) {
+    totalValue.textContent = "— ₽";
+    return;
+  }
   const amount = Number(cryptoInput.value);
   if (!cryptoInput.value || !Number.isFinite(amount) || amount < 0) {
-    rublesInput.value = "";
+    totalValue.textContent = "— ₽";
     return;
   }
-  rublesInput.value = String(Math.round(amount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB));
-}
-
-function syncFromRubles() {
-  if (!rublesPerCoin) return;
-  const amount = Number(rublesInput.value);
-  if (!rublesInput.value || !Number.isFinite(amount) || amount < 0) {
-    cryptoInput.value = "";
-    return;
-  }
-  const cryptoAmount = Math.max(0, (amount - FIXED_FEE_RUB) / (rublesPerCoin * (1 + MARKUP_RATE)));
-  cryptoInput.value = formatNumber(cryptoAmount, coinPrecision());
+  const totalRubles = Math.round(amount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
+  totalValue.textContent = formatRubles(totalRubles);
 }
 
 function decodeBase58(value) {
@@ -221,7 +227,9 @@ document.querySelectorAll(".currency-button").forEach((button) => {
     const choice = button.textContent.trim();
     selectedCurrency = choice === "USDT (TRC20)" ? "USDT" : choice;
     requestTitle.textContent = `Заявка на ${choice}`;
-    cryptoLabel.textContent = `Сумма в крипте (${selectedCurrency})`;
+    cryptoLabel.textContent = `Сумма ${selectedCurrency}`;
+    rateLabel.textContent = `Курс, ₽ за ${selectedCurrency}`;
+    cryptoInput.step = selectedCurrency === "USDT" ? "0.000001" : "0.00000001";
     currencyOptions.hidden = true;
     requestPanel.hidden = false;
     walletInput.value = "";
@@ -235,7 +243,6 @@ document.querySelectorAll(".currency-button").forEach((button) => {
 });
 
 cryptoInput.addEventListener("input", syncFromCrypto);
-rublesInput.addEventListener("input", syncFromRubles);
 walletInput.addEventListener("blur", () => {
   if (walletInput.value.trim()) validateWallet();
 });

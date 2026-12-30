@@ -58,13 +58,27 @@
               <span class="field-error" id="wallet-error" aria-live="polite" hidden></span>
             </label>
             <label class="field">
-              <span>Сумма в рублях</span>
-              <input name="rubles" id="rubles-input" type="number" inputmode="decimal" min="0" step="1" placeholder="0" disabled />
+              <span id="crypto-label">Сумма BTC</span>
+              <input name="crypto" id="crypto-input" type="number" inputmode="decimal" min="0" step="0.00000001" placeholder="0" disabled />
             </label>
-            <label class="field">
-              <span id="crypto-label">Сумма в крипте</span>
-              <input name="crypto" id="crypto-input" type="number" inputmode="decimal" min="0" step="any" placeholder="0" disabled />
-            </label>
+            <section class="calculation" aria-label="Расчёт суммы к оплате">
+              <div class="calculation-row">
+                <span id="rate-label">Курс, ₽ за BTC</span>
+                <output id="rate-value">—</output>
+              </div>
+              <div class="calculation-row">
+                <span>% обмена</span>
+                <output id="markup-value">25%</output>
+              </div>
+              <div class="calculation-row">
+                <span>Комиссия, ₽</span>
+                <output id="fee-value">100</output>
+              </div>
+              <div class="total-row">
+                <span>Итого к оплате</span>
+                <output id="total-value">— ₽</output>
+              </div>
+            </section>
             <button class="submit-button" id="create-request" type="button">Создать заявку</button>
           </form>
         </section>
