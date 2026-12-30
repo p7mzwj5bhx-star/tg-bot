@@ -1,7 +1,7 @@
 const COIN_IDS = {
-  BTC: "btc-bitcoin",
-  LTC: "ltc-litecoin",
-  USDT: "usdt-tether",
+  BTC: "bitcoin",
+  LTC: "litecoin",
+  USDT: "tether",
 };
 
 export default async function marketRatesHandler(request) {
@@ -11,10 +11,14 @@ export default async function marketRatesHandler(request) {
   if (!coinId) {
     return Response.json({ error: "Unsupported currency" }, { status: 400 });
   }
+  const apiKey = process.env.COINGECKO_API_KEY;
+  if (!apiKey) {
+    return Response.json({ error: "CoinGecko API key is not configured" }, { status: 503 });
+  }
 
   try {
-    const upstream = await fetch(`https://api.coinpaprika.com/v1/tickers/${coinId}?quotes=RUB`, {
-      headers: { Accept: "application/json" },
+    const upstream = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coinId}&vs_currencies=rub`, {
+      headers: { Accept: "application/json", "x-cg-demo-api-key": apiKey },
       signal: AbortSignal.timeout(8000),
       cache: "no-store",
     });
@@ -22,7 +26,7 @@ export default async function marketRatesHandler(request) {
       return Response.json({ error: "Market rates are unavailable" }, { status: 502 });
     }
     const ticker = await upstream.json();
-    const priceRub = Number(ticker?.quotes?.RUB?.price);
+    const priceRub = Number(ticker?.[coinId]?.rub);
     if (!Number.isFinite(priceRub) || priceRub <= 0) {
       return Response.json({ error: "Market rate is missing" }, { status: 502 });
     }
