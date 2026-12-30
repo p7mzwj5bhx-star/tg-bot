@@ -124,8 +124,9 @@ function syncFromCrypto() {
     totalValue.textContent = "— ₽";
     return;
   }
+  const desiredRubles = Math.round(amount * rublesPerCoin);
   const totalRubles = Math.round(amount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
-  rublesInput.value = String(totalRubles);
+  rublesInput.value = String(desiredRubles);
   cryptoResultValue.textContent = `${formatNumber(amount, coinPrecision())} ${selectedCurrency}`;
   totalValue.textContent = formatRubles(totalRubles);
 }
@@ -141,20 +142,21 @@ function syncFromRubles() {
     return;
   }
 
-  const totalRubles = Math.round(amount);
-  if (totalRubles <= FIXED_FEE_RUB) {
+  const desiredRubles = Math.round(amount);
+  if (desiredRubles <= 0) {
     cryptoInput.value = "";
     cryptoResultValue.textContent = "—";
-    amountError.textContent = `Сумма должна быть больше ${FIXED_FEE_RUB} ₽.`;
-    amountError.hidden = false;
+    amountError.hidden = true;
     totalValue.textContent = "— ₽";
     return;
   }
 
   amountError.hidden = true;
-  const cryptoAmount = (totalRubles - FIXED_FEE_RUB) / (rublesPerCoin * (1 + MARKUP_RATE));
+  const cryptoAmount = desiredRubles / rublesPerCoin;
   cryptoInput.value = formatNumber(cryptoAmount, coinPrecision());
   cryptoResultValue.textContent = `${cryptoInput.value} ${selectedCurrency}`;
+  const roundedCryptoAmount = Number(cryptoInput.value);
+  const totalRubles = Math.round(roundedCryptoAmount * rublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
   totalValue.textContent = formatRubles(totalRubles);
 }
 
