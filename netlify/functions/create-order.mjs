@@ -133,18 +133,19 @@ export default async function createOrderHandler(request) {
     const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "Пользователь Telegram";
     const username = user.username ? ` (@${escapeHtml(user.username)})` : "";
     const text = [
-      `<b>Новая заявка ${orderId}</b>`,
-      `Пользователь: <a href="tg://user?id=${Number(user.id)}">${escapeHtml(fullName)}</a>${username}`,
-      `Telegram ID: <code>${Number(user.id)}</code>`,
-      `Валюта: <b>${currency}${currency === "USDT" ? " (TRC20)" : ""}</b>`,
-      `Адрес кошелька: <code>${escapeHtml(address)}</code>`,
-      `Сумма покупки: ${new Intl.NumberFormat("ru-RU").format(desiredRubles)} ₽`,
-      `К выдаче: <b>${formatCrypto(cryptoAmount, currency)} ${currency}</b>`,
-      `Курс CoinGecko: ${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(marketRublesPerCoin)} ₽`,
-      `Курс Rapira: ${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(rapiraRublesPerCoin)} ₽`,
-      `Надбавка: 25% · Комиссия: 100 ₽`,
-      `К оплате: <b>${new Intl.NumberFormat("ru-RU").format(totalRubles)} ₽</b>`,
-      `Статус: ожидает оплаты`,
+      `🆕 <b>Новая заявка ${escapeHtml(orderId)}</b>`,
+      `👤 Пользователь: <a href="tg://user?id=${Number(user.id)}">${escapeHtml(fullName)}</a>${username}`,
+      `🆔 Telegram ID: <code>${Number(user.id)}</code>`,
+      `💱 Валюта: <b>${currency}${currency === "USDT" ? " (TRC20)" : ""}</b>`,
+      `👛 Адрес кошелька: <code>${escapeHtml(address)}</code>`,
+      `💵 Сумма покупки: <code>${new Intl.NumberFormat("ru-RU").format(desiredRubles)} ₽</code>`,
+      `📤 К выдаче: <code>${formatCrypto(cryptoAmount, currency)} ${currency}</code>`,
+      `📊 Курс CoinGecko: <code>${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(marketRublesPerCoin)} ₽/${currency}</code>`,
+      `🏦 Курс Rapira: <code>${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(rapiraRublesPerCoin)} ₽/${currency}</code>`,
+      `➕ Надбавка: <code>25%</code>`,
+      `🧾 Комиссия: <code>100 ₽</code>`,
+      `💳 К оплате: <code>${new Intl.NumberFormat("ru-RU").format(totalRubles)} ₽</code>`,
+      `⏳ Статус: ожидает оплаты`,
     ].join("\n");
     let telegramResponse;
     try {
