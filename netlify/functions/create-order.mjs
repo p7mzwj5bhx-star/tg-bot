@@ -37,12 +37,6 @@ function verifyTelegramInitData(initData, botToken) {
   }
 }
 
-function parseRapiraRate(rates, pair) {
-  const row = rates.find((item) => String(item.symbol || "").toUpperCase() === pair);
-  const rate = Number(row?.askPrice);
-  return Number.isFinite(rate) && rate > 0 ? rate : null;
-}
-
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
@@ -55,51 +49,35 @@ function formatCrypto(value, currency) {
   }).format(value);
 }
 
-async function getRates(currency, coinGeckoKey) {
-  const coinId = COIN_IDS[currency];
-  let rapiraResponse;
-  let marketResponse;
+function verifyQuote(quoteToken, currency, botToken) {
+  if (typeof quoteToken !== "string") return null;
+  const [payload, receivedSignature] = quoteToken.split(".");
+  if (!payload || !receivedSignature) return null;
+  const expectedSignature = createHmac("sha256", botToken).update(payload).digest();
+  let actualSignature;
   try {
-    [rapiraResponse, marketResponse] = await Promise.all([
-      fetch("https://api.rapira.net/open/market/rates", {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(3500),
-        cache: "no-store",
-      }),
-      fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${coinId}&vs_currencies=rub`, {
-        headers: { Accept: "application/json", "x-cg-demo-api-key": coinGeckoKey },
-        signal: AbortSignal.timeout(3500),
-        cache: "no-store",
-      }),
-    ]);
-  } catch (error) {
-    throw new Error(error?.name === "TimeoutError" || /timeout/i.test(error?.message || "")
-      ? "Сервис курсов не ответил вовремя. Повторите попытку."
-      : "Не удалось подключиться к сервису курсов.");
+    actualSignature = Buffer.from(receivedSignature, "hex");
+  } catch {
+    return null;
   }
-  if (!rapiraResponse.ok || !marketResponse.ok) throw new Error("Не удалось обновить курсы для заявки.");
-  const rapiraResult = await rapiraResponse.json();
-  const marketResult = await marketResponse.json();
-  const rates = Array.isArray(rapiraResult) ? rapiraResult : rapiraResult.data;
-  if (!Array.isArray(rates)) throw new Error("Ответ Rapira не содержит курсы.");
-
-  const usdtRub = parseRapiraRate(rates, "USDT/RUB");
-  const directRub = parseRapiraRate(rates, `${currency}/RUB`);
-  const coinUsdt = parseRapiraRate(rates, `${currency}/USDT`);
-  const rapiraRublesPerCoin = currency === "USDT" ? usdtRub : (directRub || (coinUsdt && usdtRub ? coinUsdt * usdtRub : null));
-  const marketRublesPerCoin = Number(marketResult?.[coinId]?.rub);
-  if (!rapiraRublesPerCoin || !Number.isFinite(marketRublesPerCoin) || marketRublesPerCoin <= 0) {
-    throw new Error("Не удалось получить оба курса для заявки.");
+  if (actualSignature.length !== expectedSignature.length || !timingSafeEqual(actualSignature, expectedSignature)) return null;
+  try {
+    const quote = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const ageMs = Date.now() - Number(quote.issuedAt);
+    if (quote.currency !== currency || !Number.isFinite(ageMs) || ageMs < 0 || ageMs > 24 * 60 * 60 * 1000) return null;
+    if (!Number.isFinite(quote.rapiraRublesPerCoin) || quote.rapiraRublesPerCoin <= 0) return null;
+    if (!Number.isFinite(quote.marketRublesPerCoin) || quote.marketRublesPerCoin <= 0) return null;
+    return quote;
+  } catch {
+    return null;
   }
-  return { rapiraRublesPerCoin, marketRublesPerCoin };
 }
 
 export default async function createOrderHandler(request) {
   if (request.method !== "POST") return jsonError("Method not allowed", 405);
   const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const channelId = process.env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
-  const coinGeckoKey = process.env.COINGECKO_API_KEY?.trim();
-  if (!botToken || !channelId || !coinGeckoKey) {
+  if (!botToken || !channelId) {
     return jsonError("Сервер не настроен для создания заявок.", 503);
   }
 
@@ -130,9 +108,13 @@ export default async function createOrderHandler(request) {
   if (!Number.isFinite(amountValue) || amountValue <= 0 || amountValue > 1e12) {
     return jsonError("Укажите корректную сумму больше нуля.", 400);
   }
+  const quote = verifyQuote(body.quoteToken, currency, botToken);
+  if (!quote) {
+    return jsonError("Фиксированный курс заявки истёк или недействителен. Выберите валюту заново.", 409);
+  }
 
   try {
-    const { rapiraRublesPerCoin, marketRublesPerCoin } = await getRates(currency, coinGeckoKey);
+    const { rapiraRublesPerCoin, marketRublesPerCoin } = quote;
     const precision = currency === "USDT" ? 6 : 8;
     let desiredRubles;
     let cryptoAmount;
@@ -147,17 +129,6 @@ export default async function createOrderHandler(request) {
       return jsonError("Сумма слишком мала для расчёта.", 400);
     }
     const totalRubles = Math.round(cryptoAmount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
-    const expectedTotalRubles = Number(body.expectedTotalRubles);
-    if (!Number.isFinite(expectedTotalRubles) || expectedTotalRubles !== totalRubles) {
-      return Response.json({
-        error: "Курс изменился. Проверьте обновлённую сумму и подтвердите заявку повторно.",
-        cryptoAmount: formatCrypto(cryptoAmount, currency),
-        desiredRubles,
-        totalRubles,
-        rapiraRublesPerCoin,
-        marketRublesPerCoin,
-      }, { status: 409, headers: { "Cache-Control": "no-store" } });
-    }
     const orderId = `ORD-${randomUUID().slice(0, 8).toUpperCase()}`;
     const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "Пользователь Telegram";
     const username = user.username ? ` (@${escapeHtml(user.username)})` : "";

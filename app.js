@@ -38,28 +38,22 @@ const successTotal = document.querySelector("#success-total");
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
-// Served by the same-origin serverless function at /api/rates.
-const RAPIRA_RATES_URL = "/api/rates";
 const MARKET_RATES_URL = "/api/market-rates";
 let selectedCurrency = "";
 let rapiraRublesPerCoin = null;
 let marketRublesPerCoin = null;
+let quoteToken = "";
 let currentTotalRubles = null;
 let rateRequestId = 0;
 let amountMode = "crypto";
 
-function parseRateRow(rates, pair) {
-  const row = rates.find((item) => String(item.symbol || "").toUpperCase() === pair);
-  const value = Number(row?.askPrice);
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
 async function loadRapiraRate(currency) {
   const requestId = ++rateRequestId;
-  rateStatus.textContent = "Загружаем курс Rapira…";
+  rateStatus.textContent = "Загружаем и фиксируем курсы…";
   rateStatus.hidden = false;
   rapiraRublesPerCoin = null;
   marketRublesPerCoin = null;
+  quoteToken = "";
   cryptoInput.disabled = true;
   rublesInput.disabled = true;
   rateValue.textContent = "—";
@@ -67,28 +61,23 @@ async function loadRapiraRate(currency) {
   totalValue.textContent = "— ₽";
 
   try {
-    const [response, marketResponse] = await Promise.all([
-      fetch(RAPIRA_RATES_URL, { headers: { Accept: "application/json" }, cache: "no-store" }),
-      fetch(`${MARKET_RATES_URL}?currency=${encodeURIComponent(currency)}`, { headers: { Accept: "application/json" }, cache: "no-store" }),
-    ]);
-    if (!response.ok) throw new Error(`Rates proxy HTTP ${response.status}`);
-    if (!marketResponse.ok) throw new Error(`Market rates proxy HTTP ${marketResponse.status}`);
+    const response = await fetch(`${MARKET_RATES_URL}?currency=${encodeURIComponent(currency)}`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Locked rates HTTP ${response.status}`);
     const result = await response.json();
-    const marketResult = await marketResponse.json();
-    const rates = Array.isArray(result) ? result : result.data;
-    if (!Array.isArray(rates)) throw new Error("Rapira response has no rates");
     if (requestId !== rateRequestId) return;
 
-    const usdtRub = parseRateRow(rates, "USDT/RUB");
-    const directRub = parseRateRow(rates, `${currency}/RUB`);
-    const coinUsdt = parseRateRow(rates, `${currency}/USDT`);
-    rapiraRublesPerCoin = currency === "USDT" ? usdtRub : (directRub || (coinUsdt && usdtRub ? coinUsdt * usdtRub : null));
-    marketRublesPerCoin = Number(marketResult?.priceRub);
+    rapiraRublesPerCoin = Number(result?.rapiraRublesPerCoin);
+    marketRublesPerCoin = Number(result?.marketRublesPerCoin);
+    quoteToken = typeof result?.quoteToken === "string" ? result.quoteToken : "";
     if (!rapiraRublesPerCoin) throw new Error(`No Rapira rate for ${currency}`);
     if (!Number.isFinite(marketRublesPerCoin) || marketRublesPerCoin <= 0) throw new Error(`No market rate for ${currency}`);
+    if (!quoteToken) throw new Error("No signed quote returned");
 
-    rateStatus.textContent = "";
-    rateStatus.hidden = true;
+    rateStatus.textContent = "Курсы зафиксированы при выборе валюты и не меняются в этой заявке.";
+    rateStatus.hidden = false;
     rateValue.textContent = formatRate(rapiraRublesPerCoin);
     marketRateValue.textContent = formatRate(marketRublesPerCoin);
     cryptoInput.disabled = false;
@@ -101,6 +90,7 @@ async function loadRapiraRate(currency) {
     rateStatus.textContent = "Не удалось загрузить курсы. Откройте приложение через Netlify и попробуйте снова.";
     rapiraRublesPerCoin = null;
     marketRublesPerCoin = null;
+    quoteToken = "";
   }
 }
 
@@ -380,21 +370,10 @@ createRequestButton.addEventListener("click", async () => {
         wallet: walletInput.value.trim(),
         amountMode,
         amount: enteredAmount,
-        expectedTotalRubles: currentTotalRubles,
+        quoteToken,
       }),
     });
     const result = await response.json();
-    if (response.status === 409 && Number.isFinite(Number(result?.totalRubles))) {
-      rapiraRublesPerCoin = Number(result.rapiraRublesPerCoin);
-      marketRublesPerCoin = Number(result.marketRublesPerCoin);
-      rateValue.textContent = formatRate(rapiraRublesPerCoin);
-      marketRateValue.textContent = formatRate(marketRublesPerCoin);
-      if (amountMode === "rubles") syncFromRubles();
-      else syncFromCrypto();
-      rateStatus.textContent = `Курс обновился. Новая сумма: ${formatRubles(result.totalRubles)}. Проверьте её и нажмите «Создать заявку» ещё раз.`;
-      rateStatus.hidden = false;
-      return;
-    }
     if (!response.ok) throw new Error(result?.error || "Не удалось создать заявку.");
     successCrypto.textContent = `${result.cryptoAmount} ${selectedCurrency}`;
     successTotal.textContent = formatRubles(result.totalRubles);
