@@ -44,16 +44,13 @@ function escapeHtml(value) {
 }
 
 function formatCrypto(value, currency) {
-  return new Intl.NumberFormat("ru-RU", {
-    maximumFractionDigits: currency === "USDT" ? 6 : 8,
-  }).format(value);
+  const precision = currency === "USDT" ? 6 : 8;
+  const formatted = Number(value).toFixed(precision);
+  return formatted.includes(".") ? formatted.replace(/0+$/, "").replace(/\.$/, "") : formatted;
 }
 
 function formatRubles(value, fractionDigits = 0) {
-  return new Intl.NumberFormat("ru-RU", {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
-  }).format(value);
+  return Number(value).toFixed(fractionDigits);
 }
 
 function coinName(currency) {
