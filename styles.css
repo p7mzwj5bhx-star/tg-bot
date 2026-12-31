@@ -160,7 +160,8 @@ body {
 .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent); }
 .field input[aria-invalid="true"] { border-color: #d64545; }
 .field input:disabled { opacity: .58; }
-.field-error { color: #c93434; font-size: 12px; font-weight: 500; line-height: 1.4; }
+.field-hint { color: var(--muted); font-size: 12px; font-weight: 400; }
+.field-error { margin: 0; color: #c93434; font-size: 12px; font-weight: 500; line-height: 1.4; }
 .calculation { display: grid; gap: 12px; margin-top: 2px; }
 .calculation-row { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 13px; }
 .calculation-row[hidden] { display: none; }

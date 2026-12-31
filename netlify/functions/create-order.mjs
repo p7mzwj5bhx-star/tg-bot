@@ -4,6 +4,8 @@ import { deleteOrder, getReviewOrder, hasOrderStore, releaseReview, saveOrder } 
 const COIN_IDS = { BTC: "bitcoin", LTC: "litecoin", USDT: "tether" };
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
+const MIN_PURCHASE_RUB = 2000;
+const MAX_PURCHASE_RUB = 200000;
 
 function jsonError(message, status) {
   return Response.json({ error: message }, { status });
@@ -176,6 +178,9 @@ export default async function createOrderHandler(request, env = process.env) {
     } else {
       cryptoAmount = Number(amountValue.toFixed(precision));
       desiredRubles = Math.round(cryptoAmount * marketRublesPerCoin);
+    }
+    if (!Number.isFinite(desiredRubles) || desiredRubles < MIN_PURCHASE_RUB || desiredRubles > MAX_PURCHASE_RUB) {
+      return jsonError("Сумма покупки должна быть от 2 000 до 200 000 ₽.", 400);
     }
     if (!Number.isFinite(cryptoAmount) || cryptoAmount <= 0) {
       return jsonError("Сумма слишком мала для расчёта.", 400);

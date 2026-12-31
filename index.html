@@ -62,13 +62,15 @@
             </div>
             <label class="field" id="crypto-field">
               <span id="crypto-label">Сумма BTC</span>
-              <input name="crypto" id="crypto-input" type="number" inputmode="decimal" min="0" step="0.00000001" placeholder="0" disabled />
+              <input name="crypto" id="crypto-input" type="number" inputmode="decimal" min="0" step="0.00000001" placeholder="0" aria-describedby="amount-error" disabled />
+              <small class="field-hint" id="crypto-limit-hint">Эквивалент от 2 000 до 200 000 ₽</small>
             </label>
             <label class="field" id="rubles-field" hidden>
               <span>Желаемая сумма покупки, ₽</span>
-              <input name="rubles" id="rubles-input" type="number" inputmode="numeric" min="0" step="1" placeholder="0" disabled />
-              <span class="field-error" id="amount-error" aria-live="polite" hidden></span>
+              <input name="rubles" id="rubles-input" type="number" inputmode="numeric" min="2000" max="200000" step="1" placeholder="0" aria-describedby="amount-error" disabled />
+              <small class="field-hint">От 2 000 до 200 000 ₽</small>
             </label>
+            <p class="field-error" id="amount-error" aria-live="polite" hidden></p>
             <section class="calculation" aria-label="Расчёт суммы к оплате">
               <div class="calculation-row" id="crypto-result-row" hidden>
                 <span id="crypto-result-label">Вы получите BTC</span>

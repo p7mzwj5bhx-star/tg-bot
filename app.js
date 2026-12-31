@@ -21,6 +21,7 @@ const cryptoField = document.querySelector("#crypto-field");
 const rublesField = document.querySelector("#rubles-field");
 const cryptoInput = document.querySelector("#crypto-input");
 const rublesInput = document.querySelector("#rubles-input");
+const cryptoLimitHint = document.querySelector("#crypto-limit-hint");
 const cryptoLabel = document.querySelector("#crypto-label");
 const cryptoResultRow = document.querySelector("#crypto-result-row");
 const cryptoResultLabel = document.querySelector("#crypto-result-label");
@@ -53,6 +54,8 @@ let choosingNewOrder = false;
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
+const MIN_PURCHASE_RUB = 2000;
+const MAX_PURCHASE_RUB = 200000;
 const MARKET_RATES_URL = "/api/market-rates";
 let selectedCurrency = "";
 let rapiraRublesPerCoin = null;
@@ -200,6 +203,7 @@ async function loadRapiraRate(currency) {
     rateStatus.hidden = false;
     rateValue.textContent = formatRate(rapiraRublesPerCoin);
     marketRateValue.textContent = formatRate(marketRublesPerCoin);
+    updateCryptoInputLimits();
     cryptoInput.disabled = false;
     rublesInput.disabled = false;
     if (amountMode === "rubles") syncFromRubles();
@@ -231,33 +235,67 @@ function coinPrecision() {
   return selectedCurrency === "USDT" ? 6 : 8;
 }
 
+function updateCryptoInputLimits() {
+  if (!Number.isFinite(marketRublesPerCoin) || marketRublesPerCoin <= 0) return;
+  const precision = coinPrecision();
+  const scale = 10 ** precision;
+  const minCrypto = Math.ceil((MIN_PURCHASE_RUB / marketRublesPerCoin) * scale) / scale;
+  const maxCrypto = Math.floor((MAX_PURCHASE_RUB / marketRublesPerCoin) * scale) / scale;
+  cryptoInput.min = minCrypto.toFixed(precision);
+  cryptoInput.max = maxCrypto.toFixed(precision);
+  cryptoLimitHint.textContent = `Допустимо: ${formatNumber(minCrypto, precision)}–${formatNumber(maxCrypto, precision)} ${selectedCurrency} (2 000–200 000 ₽)`;
+}
+
+function amountRangeError(desiredRubles) {
+  if (desiredRubles < MIN_PURCHASE_RUB) return "Минимальная сумма покупки — 2 000 ₽.";
+  if (desiredRubles > MAX_PURCHASE_RUB) return "Максимальная сумма покупки — 200 000 ₽.";
+  return "";
+}
+
+function setAmountError(message) {
+  amountError.textContent = message;
+  amountError.hidden = !message;
+  cryptoInput.removeAttribute("aria-invalid");
+  rublesInput.removeAttribute("aria-invalid");
+  if (message) {
+    (amountMode === "rubles" ? rublesInput : cryptoInput).setAttribute("aria-invalid", "true");
+  }
+}
+
 function clearAmountFields() {
   currentTotalRubles = null;
   cryptoInput.value = "";
   rublesInput.value = "";
   cryptoResultValue.textContent = "—";
-  amountError.hidden = true;
+  setAmountError("");
   totalValue.textContent = "— ₽";
 }
 
 function syncFromCrypto() {
-  amountError.hidden = true;
   if (!rapiraRublesPerCoin || !marketRublesPerCoin) {
     totalValue.textContent = "— ₽";
     return;
   }
   const amount = Number(Number(cryptoInput.value).toFixed(coinPrecision()));
-  if (!cryptoInput.value || !Number.isFinite(amount) || amount < 0) {
+  if (!cryptoInput.value || !Number.isFinite(amount)) {
     rublesInput.value = "";
     cryptoResultValue.textContent = "—";
     currentTotalRubles = null;
     totalValue.textContent = "— ₽";
+    setAmountError("");
     return;
   }
   const desiredRubles = Math.round(amount * marketRublesPerCoin);
-  const totalRubles = Math.round(amount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
   rublesInput.value = String(desiredRubles);
   cryptoResultValue.textContent = `${formatNumber(amount, coinPrecision())} ${selectedCurrency}`;
+  const error = amountRangeError(desiredRubles);
+  setAmountError(error);
+  if (error) {
+    currentTotalRubles = null;
+    totalValue.textContent = "— ₽";
+    return;
+  }
+  const totalRubles = Math.round(amount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
   currentTotalRubles = totalRubles;
   totalValue.textContent = formatRubles(totalRubles);
 }
@@ -268,26 +306,23 @@ function syncFromRubles() {
   if (!rublesInput.value || !Number.isFinite(amount) || amount < 0) {
     cryptoInput.value = "";
     cryptoResultValue.textContent = "—";
-    amountError.hidden = true;
+    setAmountError("");
     currentTotalRubles = null;
     totalValue.textContent = "— ₽";
     return;
   }
 
   const desiredRubles = Math.round(amount);
-  if (desiredRubles <= 0) {
-    cryptoInput.value = "";
-    cryptoResultValue.textContent = "—";
-    amountError.hidden = true;
+  const cryptoAmount = desiredRubles / marketRublesPerCoin;
+  cryptoInput.value = formatNumber(cryptoAmount, coinPrecision());
+  cryptoResultValue.textContent = `${cryptoInput.value} ${selectedCurrency}`;
+  const error = amountRangeError(desiredRubles);
+  setAmountError(error);
+  if (error) {
     currentTotalRubles = null;
     totalValue.textContent = "— ₽";
     return;
   }
-
-  amountError.hidden = true;
-  const cryptoAmount = desiredRubles / marketRublesPerCoin;
-  cryptoInput.value = formatNumber(cryptoAmount, coinPrecision());
-  cryptoResultValue.textContent = `${cryptoInput.value} ${selectedCurrency}`;
   const roundedCryptoAmount = Number(cryptoInput.value);
   const totalRubles = Math.round(roundedCryptoAmount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
   currentTotalRubles = totalRubles;
@@ -471,15 +506,24 @@ walletInput.addEventListener("blur", () => {
 
 createRequestButton.addEventListener("click", async () => {
   if (createRequestButton.disabled) return;
+  const enteredAmount = amountMode === "rubles" ? Number(rublesInput.value) : Number(cryptoInput.value);
+  if (!Number.isFinite(enteredAmount) || enteredAmount <= 0 || !rapiraRublesPerCoin || !marketRublesPerCoin || !Number.isFinite(currentTotalRubles)) {
+    rateStatus.textContent = "Введите сумму в заданном диапазоне и дождитесь загрузки курсов.";
+    rateStatus.hidden = false;
+    return;
+  }
+  const desiredRubles = amountMode === "rubles"
+    ? Math.round(enteredAmount)
+    : Math.round(enteredAmount * marketRublesPerCoin);
+  const amountErrorMessage = amountRangeError(desiredRubles);
+  if (amountErrorMessage) {
+    setAmountError(amountErrorMessage);
+    (amountMode === "rubles" ? rublesInput : cryptoInput).focus();
+    return;
+  }
   const isValid = await validateWallet();
   if (!isValid) {
     walletInput.focus();
-    return;
-  }
-  const enteredAmount = amountMode === "rubles" ? Number(rublesInput.value) : Number(cryptoInput.value);
-  if (!Number.isFinite(enteredAmount) || enteredAmount <= 0 || !rapiraRublesPerCoin || !marketRublesPerCoin || !Number.isFinite(currentTotalRubles)) {
-    rateStatus.textContent = "Введите сумму больше нуля и дождитесь загрузки курсов.";
-    rateStatus.hidden = false;
     return;
   }
 
