@@ -87,7 +87,7 @@ async function loadRapiraRate(currency) {
   } catch (error) {
     if (requestId !== rateRequestId) return;
     console.error("Could not load Rapira rates", error);
-    rateStatus.textContent = "Не удалось загрузить курсы. Откройте приложение через Netlify и попробуйте снова.";
+    rateStatus.textContent = "Не удалось загрузить курсы. Проверьте соединение и попробуйте снова.";
     rapiraRublesPerCoin = null;
     marketRublesPerCoin = null;
     quoteToken = "";
