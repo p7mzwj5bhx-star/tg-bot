@@ -33,12 +33,21 @@ const totalValue = document.querySelector("#total-value");
 const requestForm = document.querySelector("#request-form");
 const createRequestButton = document.querySelector("#create-request");
 const requestSuccess = document.querySelector("#request-success");
+const successMark = document.querySelector(".success-mark");
 const successCrypto = document.querySelector("#success-crypto");
 const successTotal = document.querySelector("#success-total");
 const cancelOrderButton = document.querySelector("#cancel-order");
 const cancelNote = document.querySelector("#cancel-note");
 const successMessage = document.querySelector(".success-message");
+const orderStatusOutput = document.querySelector("#order-status");
+const paymentNote = document.querySelector("#payment-note");
+const payButton = document.querySelector("#pay-button");
+const newOrderButton = document.querySelector("#new-order");
 let activeCancelToken = "";
+let activeOrderId = "";
+let activeOrder = null;
+let orderStatusTimer = null;
+let choosingNewOrder = false;
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
@@ -50,6 +59,97 @@ let quoteToken = "";
 let currentTotalRubles = null;
 let rateRequestId = 0;
 let amountMode = "crypto";
+
+const ORDER_STATUS_LABELS = {
+  waiting: "Ожидает оплаты",
+  review: "Проверка оплаты",
+  completed: "Завершена",
+  cancelled: "Отменена",
+};
+
+function showOrderStatus(order) {
+  if (!order) return;
+  activeOrder = order;
+  activeOrderId = order.orderId || "";
+  selectedCurrency = order.currency || selectedCurrency;
+  requestTitle.textContent = `Заявка на ${selectedCurrency === "USDT" ? "USDT (TRC20)" : selectedCurrency}`;
+  successCrypto.textContent = `${order.cryptoAmount || "—"} ${selectedCurrency}`;
+  successTotal.textContent = formatRubles(Number(order.totalRubles));
+  const label = order.statusLabel || ORDER_STATUS_LABELS[order.status] || "Статус обновляется";
+  orderStatusOutput.textContent = label;
+  orderStatusOutput.dataset.status = order.status || "";
+  successMark.dataset.status = order.status || "";
+  successMark.textContent = order.status === "review" ? "⌛" : order.status === "cancelled" ? "×" : "✓";
+  requestPanel.hidden = false;
+  requestForm.hidden = true;
+  requestSuccess.hidden = false;
+  currencyOptions.hidden = true;
+  buyButton.setAttribute("aria-expanded", "false");
+  activeCancelToken = order.cancelToken || "";
+
+  if (order.status === "waiting") {
+    requestSuccess.querySelector("h2").textContent = "Заявка успешно создана";
+    successMessage.textContent = "Статус заявки будет обновляться здесь. После оплаты отправьте чек оператору.";
+    cancelOrderButton.hidden = !order.canCancel || !activeCancelToken;
+    cancelOrderButton.disabled = false;
+    cancelOrderButton.textContent = "Отменить";
+    cancelNote.textContent = "Отменить можно до начала проверки оплаты.";
+    cancelNote.hidden = !order.canCancel;
+    payButton.hidden = false;
+    paymentNote.hidden = false;
+    newOrderButton.hidden = true;
+  } else if (order.status === "review") {
+    requestSuccess.querySelector("h2").textContent = "Проверка оплаты";
+    successMessage.textContent = "Оператор проверяет оплату. Новую заявку можно создать после завершения этой.";
+    cancelOrderButton.hidden = true;
+    cancelNote.hidden = true;
+    payButton.hidden = true;
+    paymentNote.hidden = true;
+    newOrderButton.hidden = true;
+  } else if (order.status === "completed") {
+    requestSuccess.querySelector("h2").textContent = "Заявка завершена";
+    successMessage.textContent = "Заявка завершена. Вы можете создать следующую.";
+    cancelOrderButton.hidden = true;
+    cancelNote.hidden = true;
+    payButton.hidden = true;
+    paymentNote.hidden = true;
+    newOrderButton.hidden = false;
+  } else {
+    requestSuccess.querySelector("h2").textContent = "Заявка отменена";
+    successMessage.textContent = "Заявка отменена и больше не ожидает оплаты.";
+    cancelOrderButton.hidden = true;
+    cancelNote.hidden = true;
+    payButton.hidden = true;
+    paymentNote.hidden = true;
+    newOrderButton.hidden = false;
+  }
+}
+
+async function refreshOrderStatus({ showExisting = false } = {}) {
+  if (!telegram?.initData || choosingNewOrder) return;
+  try {
+    const response = await fetch("/api/order-status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ initData: telegram.initData }),
+      cache: "no-store",
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result?.error || "Не удалось загрузить статус заявки.");
+    if (result.order && (showExisting || !activeOrderId || result.order.orderId === activeOrderId || result.order.status === "review")) {
+      showOrderStatus(result.order);
+    }
+  } catch (error) {
+    console.error("Could not refresh order status", error);
+  }
+}
+
+function startOrderStatusPolling() {
+  if (orderStatusTimer) clearInterval(orderStatusTimer);
+  orderStatusTimer = setInterval(() => {
+    if (!document.hidden) refreshOrderStatus();
+  }, 10000);
+}
 
 async function loadRapiraRate(currency) {
   const requestId = ++rateRequestId;
@@ -316,6 +416,11 @@ buyButton.addEventListener("click", () => {
 document.querySelectorAll(".currency-button").forEach((button) => {
   button.addEventListener("click", () => {
     const choice = button.textContent.trim();
+    if (!activeOrderId || choosingNewOrder) {
+      choosingNewOrder = true;
+      activeOrder = null;
+      activeOrderId = "";
+    }
     selectedCurrency = choice === "USDT (TRC20)" ? "USDT" : choice;
     requestTitle.textContent = `Заявка на ${choice}`;
     cryptoLabel.textContent = `Сумма ${selectedCurrency}`;
@@ -378,17 +483,22 @@ createRequestButton.addEventListener("click", async () => {
       }),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result?.error || "Не удалось создать заявку.");
-    activeCancelToken = result.cancelToken || "";
-    cancelOrderButton.hidden = !activeCancelToken;
-    cancelOrderButton.disabled = false;
-    cancelOrderButton.textContent = "Отменить";
-    cancelNote.hidden = false;
-    cancelNote.textContent = "Отменить можно до начала проверки оплаты.";
-    successCrypto.textContent = `${result.cryptoAmount} ${selectedCurrency}`;
-    successTotal.textContent = formatRubles(result.totalRubles);
-    requestForm.hidden = true;
-    requestSuccess.hidden = false;
+    if (!response.ok) {
+      if (response.status === 409) {
+        choosingNewOrder = false;
+        await refreshOrderStatus({ showExisting: true });
+      }
+      throw new Error(result?.error || "Не удалось создать заявку.");
+    }
+    choosingNewOrder = false;
+    showOrderStatus({
+      ...result,
+      currency: selectedCurrency,
+      status: "waiting",
+      statusLabel: ORDER_STATUS_LABELS.waiting,
+      canCancel: Boolean(result.cancelToken),
+    });
+    startOrderStatusPolling();
   } catch (error) {
     rateStatus.textContent = error.message || "Не удалось создать заявку. Попробуйте ещё раз.";
     rateStatus.hidden = false;
@@ -416,21 +526,25 @@ cancelOrderButton.addEventListener("click", async () => {
     const result = await response.json();
     if (!response.ok) {
       if (response.status === 409) {
-        activeCancelToken = "";
-        cancelOrderButton.hidden = true;
-        cancelNote.textContent = result?.error || "Заявку уже нельзя отменить.";
-        cancelNote.hidden = false;
+        await refreshOrderStatus();
+        if (activeOrder?.status !== "review") {
+          activeCancelToken = "";
+          cancelOrderButton.hidden = true;
+          cancelNote.textContent = result?.error || "Заявку уже нельзя отменить.";
+          cancelNote.hidden = false;
+        }
         return;
       }
       throw new Error(result?.error || "Не удалось отменить заявку.");
     }
-    activeCancelToken = "";
-    cancelOrderButton.hidden = true;
-    requestSuccess.querySelector("h2").textContent = "Заявка отменена";
-    successMessage.textContent = "Заявка отменена и больше не ожидает оплаты.";
-    document.querySelector("#pay-button").hidden = true;
-    document.querySelector("#cancel-note + .payment-note")?.setAttribute("hidden", "");
-    cancelNote.hidden = true;
+    showOrderStatus({
+      ...(activeOrder || {}),
+      status: "cancelled",
+      statusLabel: ORDER_STATUS_LABELS.cancelled,
+      canCancel: false,
+      cancelToken: "",
+    });
+    await refreshOrderStatus();
   } catch (error) {
     cancelNote.textContent = error.message || "Не удалось отменить заявку. Попробуйте ещё раз.";
     cancelNote.hidden = false;
@@ -447,6 +561,31 @@ document.querySelector("#back-to-currencies").addEventListener("click", () => {
   requestPanel.hidden = true;
   currencyOptions.hidden = false;
   document.querySelector(".currency-button")?.focus();
+});
+
+newOrderButton.addEventListener("click", () => {
+  choosingNewOrder = true;
+  activeOrder = null;
+  activeOrderId = "";
+  activeCancelToken = "";
+  if (orderStatusTimer) clearInterval(orderStatusTimer);
+  orderStatusTimer = null;
+  requestPanel.hidden = true;
+  requestForm.hidden = false;
+  requestSuccess.hidden = true;
+  currencyOptions.hidden = false;
+  buyButton.setAttribute("aria-expanded", "true");
+  cancelOrderButton.hidden = true;
+  payButton.hidden = false;
+  paymentNote.hidden = false;
+  clearAmountFields();
+  document.querySelector(".currency-button")?.focus();
+});
+
+refreshOrderStatus({ showExisting: true });
+startOrderStatusPolling();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshOrderStatus();
 });
 
 document.querySelector("#operator-button").addEventListener("click", () => {

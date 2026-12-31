@@ -185,8 +185,14 @@ body {
 .request-success { margin-top: 20px; padding: 20px; border-radius: 18px; background: var(--card); text-align: center; animation: appear 180ms ease-out; }
 .request-success[hidden] { display: none; }
 .success-mark { width: 48px; height: 48px; display: grid; place-items: center; margin: 0 auto 10px; border-radius: 50%; background: #e7f7ed; color: #18864b; font-size: 28px; font-weight: 750; }
+.success-mark[data-status="review"] { background: color-mix(in srgb, #ffc857 16%, transparent); color: #ffc857; font-size: 23px; }
+.success-mark[data-status="cancelled"] { background: color-mix(in srgb, #ff6b6b 14%, transparent); color: #ff7b7b; }
 .request-success h2 { margin: 0 0 8px; }
 .success-message { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.order-status { display: inline-block; margin: 0 0 14px; padding: 7px 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 13px; font-weight: 700; }
+.order-status[data-status="cancelled"] { background: color-mix(in srgb, #ff6b6b 14%, transparent); color: #ff7b7b; }
+.order-status[data-status="completed"] { background: #e7f7ed; color: #18864b; }
+.order-status[data-status="review"] { background: color-mix(in srgb, #ffc857 16%, transparent); color: #ffc857; }
 .success-amounts { display: grid; gap: 10px; text-align: left; }
 .success-amounts div { display: flex; justify-content: space-between; gap: 12px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--muted) 8%, var(--card)); }
 .success-amounts span { color: var(--muted); font-size: 13px; }
@@ -194,6 +200,7 @@ body {
 .request-success .submit-button { width: 100%; margin-top: 16px; }
 .request-success .cancel-button { margin-top: 10px; border: 1px solid color-mix(in srgb, #ff6b6b 46%, transparent); background: transparent; color: #ff7b7b; }
 .request-success .cancel-button:active { transform: none; filter: none; }
+.request-success .new-order-button { margin-top: 10px; }
 .payment-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 
 @keyframes appear {

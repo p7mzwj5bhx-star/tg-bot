@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { getOrder, hasOrderStore, transitionOrder } from "../../lib/order-state.mjs";
 
 function jsonError(message, status) {
   return Response.json({ error: message }, { status });
@@ -49,7 +50,6 @@ function verifyCancelToken(token, botToken) {
     if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 30 * 24 * 60 * 60 * 1000) return null;
     if (!/^ORD-[A-F0-9]{8}$/.test(data.orderId || "")) return null;
     if (!/^\d{1,20}$/.test(String(data.userId || ""))) return null;
-    if (!Number.isSafeInteger(Number(data.statusMessageId)) || Number(data.statusMessageId) <= 0) return null;
     if (!Number.isSafeInteger(Number(data.channelMessageId)) || Number(data.channelMessageId) <= 0) return null;
     return data;
   } catch {
@@ -69,21 +69,12 @@ async function telegramCall(botToken, method, payload) {
   return result.result;
 }
 
-function statusCardText(orderId, status) {
-  return [
-    `🧾 Заявка №${orderId}`,
-    "",
-    `📌 Статус: ${status}`,
-    "",
-    "После оплаты отправьте чек оператору.",
-  ].join("\n");
-}
-
 export default async function cancelOrderHandler(request, env = process.env) {
   if (request.method !== "POST") return jsonError("Method not allowed", 405);
   const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
   const channelId = env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
   if (!botToken || !channelId) return jsonError("Сервер не настроен для отмены заявок.", 503);
+  if (!hasOrderStore(env)) return jsonError("Сервер не настроен: подключите Redis и переменные Upstash к Vercel.", 503);
 
   let body;
   try {
@@ -97,58 +88,41 @@ export default async function cancelOrderHandler(request, env = process.env) {
     return jsonError("Не удалось подтвердить заявку. Откройте приложение в Telegram и попробуйте снова.", 401);
   }
 
-  let userChat;
+  let order;
   try {
-    userChat = await telegramCall(botToken, "getChat", { chat_id: String(user.id) });
+    order = await getOrder(env, cancel.orderId);
   } catch (error) {
-    console.error("Telegram cancellation status lookup failed", error);
+    console.error("Redis cancellation lookup failed", error);
     return jsonError("Не удалось проверить статус заявки. Попробуйте ещё раз.", 503);
   }
-  const pinnedText = userChat?.pinned_message?.text || "";
-  if (pinnedText.includes(cancel.orderId)
-    && /Статус: (Проверка оплаты|Завершена|Отменена)/.test(pinnedText)) {
-    return jsonError("Заявка уже перешла в другой статус и не может быть отменена.", 409);
+  if (!order || String(order.userId) !== String(user.id)
+    || Number(order.channelMessageId) !== Number(cancel.channelMessageId)) {
+    return jsonError("Заявка не найдена или ссылка на неё недействительна.", 404);
   }
-  const anotherReviewIsActive = pinnedText.includes("Статус: Проверка оплаты")
-    && !pinnedText.includes(cancel.orderId);
+  if (order.status !== "waiting") {
+    return jsonError(order.status === "review"
+      ? "Оплата уже проверяется. Отменить заявку нельзя."
+      : "Заявку уже нельзя отменить.", 409);
+  }
 
+  const previousOrder = order;
+  const cancelledOrder = { ...order, status: "cancelled", updatedAt: new Date().toISOString() };
   try {
+    const transitioned = await transitionOrder(env, order.orderId, "waiting", cancelledOrder, { latest: false });
+    if (!transitioned) return jsonError("Заявка уже перешла в другой статус и не может быть отменена.", 409);
     await telegramCall(botToken, "editMessageReplyMarkup", {
       chat_id: channelId,
-      message_id: Number(cancel.channelMessageId),
+      message_id: Number(order.channelMessageId),
       reply_markup: { inline_keyboard: [] },
     });
   } catch (error) {
-    if (/message is not modified/i.test(error.message)) {
-      return jsonError("Эта заявка уже отменена или перешла в проверку оплаты.", 409);
+    console.error("Order cancellation failed", error);
+    try {
+      await transitionOrder(env, order.orderId, "cancelled", previousOrder, { latest: false });
+    } catch (rollbackError) {
+      console.error("Order cancellation rollback failed", rollbackError);
     }
-    console.error("Telegram order cancellation failed", error);
     return jsonError("Не удалось отменить заявку. Попробуйте ещё раз.", 502);
-  }
-
-  let statusMessageId = Number(cancel.statusMessageId);
-  try {
-    await telegramCall(botToken, "editMessageText", {
-      chat_id: String(user.id),
-      message_id: statusMessageId,
-      text: statusCardText(cancel.orderId, "Отменена"),
-      reply_markup: { inline_keyboard: [] },
-      disable_web_page_preview: true,
-    });
-  } catch (error) {
-    if (!/message is not modified/i.test(error.message)) {
-      console.error("Telegram canceled status card edit failed", error);
-      try {
-        const sent = await telegramCall(botToken, "sendMessage", {
-          chat_id: String(user.id),
-          text: statusCardText(cancel.orderId, "Отменена"),
-          disable_web_page_preview: true,
-        });
-        statusMessageId = Number(sent.message_id);
-      } catch (sendError) {
-        console.error("Telegram canceled status card delivery failed", sendError);
-      }
-    }
   }
 
   try {
@@ -160,18 +134,7 @@ export default async function cancelOrderHandler(request, env = process.env) {
   } catch (error) {
     console.error("Telegram cancellation notice failed", error);
   }
-  if (!anotherReviewIsActive) {
-    try {
-      await telegramCall(botToken, "pinChatMessage", {
-        chat_id: String(user.id),
-        message_id: statusMessageId,
-        disable_notification: true,
-      });
-    } catch (error) {
-      console.error("Telegram canceled status pin failed", error);
-    }
-  }
-  return Response.json({ orderId: cancel.orderId, status: "Отменена" });
+  return Response.json({ orderId: cancel.orderId, status: "cancelled" });
 }
 
 export const config = { path: "/api/cancel-order" };

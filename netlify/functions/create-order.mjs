@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+import { deleteOrder, getReviewOrder, hasOrderStore, releaseReview, saveOrder } from "../../lib/order-state.mjs";
 
 const COIN_IDS = { BTC: "bitcoin", LTC: "litecoin", USDT: "tether" };
 const MARKUP_RATE = 0.25;
@@ -75,21 +76,10 @@ async function telegramCall(botToken, method, payload) {
   return result.result;
 }
 
-function statusCardText(orderId, status) {
-  return [
-    `🧾 Заявка №${orderId}`,
-    "",
-    `📌 Статус: ${status}`,
-    "",
-    "После оплаты отправьте чек оператору.",
-  ].join("\n");
-}
-
-function signCancelToken(orderId, userId, statusMessageId, channelMessageId, botToken) {
+function signCancelToken(orderId, userId, channelMessageId, botToken) {
   const payload = Buffer.from(JSON.stringify({
     orderId,
     userId: String(userId),
-    statusMessageId: Number(statusMessageId),
     channelMessageId: Number(channelMessageId),
     issuedAt: Date.now(),
   })).toString("base64url");
@@ -137,16 +127,19 @@ export default async function createOrderHandler(request, env = process.env) {
   }
   const user = verifyTelegramInitData(body.initData, botToken);
   if (!user?.id) return jsonError("Откройте приложение через Telegram и попробуйте снова.", 401);
-
-  let userChat;
-  try {
-    userChat = await telegramCall(botToken, "getChat", { chat_id: String(user.id) });
-  } catch (error) {
-    console.error("Telegram active order lookup failed", error);
-    return jsonError("Не удалось проверить статус предыдущей заявки. Попробуйте ещё раз.", 503);
+  if (!hasOrderStore(env)) {
+    return jsonError("Сервер не настроен: подключите Redis и переменные Upstash к Vercel.", 503);
   }
-  if (/Статус: Проверка оплаты/.test(userChat?.pinned_message?.text || "")) {
-    return jsonError("У вас уже есть заявка на проверке оплаты. Новую можно создать после её завершения.", 409);
+
+  try {
+    const activeReview = await getReviewOrder(env, String(user.id));
+    if (activeReview?.status === "review") {
+      return jsonError("У вас уже есть заявка на проверке оплаты. Новую можно создать после её завершения.", 409);
+    }
+    if (activeReview) await releaseReview(env, String(user.id), activeReview.orderId);
+  } catch (error) {
+    console.error("Redis active order lookup failed", error);
+    return jsonError("Не удалось проверить статус предыдущей заявки. Попробуйте ещё раз.", 503);
   }
 
   const { currency, wallet, amountMode, amount } = body;
@@ -218,41 +211,17 @@ export default async function createOrderHandler(request, env = process.env) {
 
     // Install the callback webhook automatically so the channel buttons work after deployment.
     const webhookUrl = new URL("/api/telegram-webhook", request.url).toString();
-    const [webhookSetup, userStatus] = await Promise.allSettled([
-      telegramCall(botToken, "setWebhook", {
+    try {
+      await telegramCall(botToken, "setWebhook", {
         url: webhookUrl,
         secret_token: telegramWebhookSecret(botToken),
         allowed_updates: ["callback_query"],
-      }),
-      telegramCall(botToken, "sendMessage", {
-        chat_id: String(user.id),
-        text: statusCardText(orderId, "Ожидает оплаты"),
-        disable_web_page_preview: true,
-      }),
-    ]);
-    if (webhookSetup.status === "rejected") {
-      const error = webhookSetup.reason;
+      });
+    } catch (error) {
       console.error("Telegram webhook setup failed", error);
-      if (userStatus.status === "fulfilled") {
-        try {
-          await telegramCall(botToken, "deleteMessage", {
-            chat_id: String(user.id),
-            message_id: Number(userStatus.value.message_id),
-          });
-        } catch (cleanupError) {
-          console.error("Telegram orphan status cleanup failed", cleanupError);
-        }
-      }
       return jsonError("Не удалось настроить обновление статуса заявки. Попробуйте ещё раз.", 502);
     }
-    if (userStatus.status === "rejected") {
-      const error = userStatus.reason;
-      console.error("Telegram user status message failed", error);
-      return jsonError("Не удалось отправить карточку статуса. Откройте чат с ботом, нажмите /start и повторите создание заявки.", 502);
-    }
-    const statusMessage = userStatus.value;
 
-    const callbackBase = `${orderId}|${Number(user.id)}|${Number(statusMessage.message_id)}`;
     let channelPost;
     try {
       channelPost = await telegramCall(botToken, "sendMessage", {
@@ -263,22 +232,24 @@ export default async function createOrderHandler(request, env = process.env) {
         reply_markup: {
           inline_keyboard: [[{
             text: "✅ Подтвердить оплату",
-            callback_data: `p|${callbackBase}`,
+            callback_data: `p|${orderId}|${Number(user.id)}|0`,
           }]],
         },
       });
-      await telegramCall(botToken, "editMessageReplyMarkup", {
-        chat_id: String(user.id),
-        message_id: Number(statusMessage.message_id),
-        reply_markup: {
-          inline_keyboard: [[{
-            text: "✖️ Отменить заявку",
-            callback_data: `c|${orderId}|${Number(user.id)}|${Number(statusMessage.message_id)}|${Number(channelPost.message_id)}`,
-          }]],
-        },
+      await saveOrder(env, {
+        orderId,
+        userId: String(user.id),
+        status: "waiting",
+        currency,
+        wallet: address,
+        cryptoAmount: formatCrypto(cryptoAmount, currency),
+        totalRubles,
+        channelMessageId: Number(channelPost.message_id),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       });
     } catch (error) {
-      console.error("Telegram order post failed", error);
+      console.error("Telegram order post or Redis save failed", error);
       if (channelPost?.message_id) {
         try {
           await telegramCall(botToken, "deleteMessage", {
@@ -290,21 +261,21 @@ export default async function createOrderHandler(request, env = process.env) {
         }
       }
       try {
-        await telegramCall(botToken, "deleteMessage", {
-          chat_id: String(user.id),
-          message_id: Number(statusMessage.message_id),
-        });
+        await deleteOrder(env, orderId);
       } catch (cleanupError) {
-        console.error("Telegram orphan status cleanup failed", cleanupError);
+        console.error("Redis orphan order cleanup failed", cleanupError);
       }
-      return jsonError(`Telegram не принял заявку: ${error.message}`, 502);
+      const isRedisError = Boolean(channelPost) || /Redis|fetch failed|timeout|network/i.test(error.message || "");
+      return jsonError(isRedisError
+        ? "Не удалось сохранить заявку в Redis. Проверьте подключение Upstash и повторите попытку."
+        : `Telegram не принял заявку: ${error.message}`, 502);
     }
     return Response.json({
       orderId,
       cryptoAmount: formatCrypto(cryptoAmount, currency),
       desiredRubles,
       totalRubles,
-      cancelToken: signCancelToken(orderId, user.id, statusMessage.message_id, channelPost.message_id, botToken),
+      cancelToken: signCancelToken(orderId, user.id, channelPost.message_id, botToken),
     });
   } catch (error) {
     console.error("Order creation failed", error);

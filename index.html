@@ -100,7 +100,8 @@
           <section class="request-success" id="request-success" aria-live="polite" hidden>
             <div class="success-mark" aria-hidden="true">✓</div>
             <h2>Заявка успешно создана</h2>
-            <p class="success-message">Карточка статуса отправлена в Telegram. Там можно отменить заявку до начала проверки. После оплаты отправьте чек оператору.</p>
+            <p class="success-message">Статус заявки будет обновляться здесь. После оплаты отправьте чек оператору.</p>
+            <p class="order-status" id="order-status" role="status">Ожидает оплаты</p>
             <div class="success-amounts">
               <div><span>Вы получите</span><strong id="success-crypto">—</strong></div>
               <div><span>Сумма к оплате</span><strong id="success-total">—</strong></div>
@@ -108,7 +109,8 @@
             <button class="submit-button" id="pay-button" type="button" disabled>Оплатить</button>
             <button class="submit-button cancel-button" id="cancel-order" type="button">Отменить</button>
             <p class="payment-note" id="cancel-note" aria-live="polite">Отменить можно до начала проверки оплаты.</p>
-            <p class="payment-note">Способ оплаты пока не настроен.</p>
+            <p class="payment-note" id="payment-note">Способ оплаты пока не настроен.</p>
+            <button class="submit-button new-order-button" id="new-order" type="button" hidden>Создать новую заявку</button>
           </section>
         </section>
       </section>
