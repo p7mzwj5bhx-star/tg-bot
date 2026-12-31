@@ -176,7 +176,8 @@ export default async function telegramWebhookHandler(request, env = process.env)
     await answerCallback(botToken, callback.id, "Неизвестное действие.", true);
     return jsonResponse({ ok: true });
   }
-  if (!String(message.text || "").includes(orderId) || !findButton(message, callback.data)) {
+  const compactCompletedPost = isExpand;
+  if ((!compactCompletedPost && !String(message.text || "").includes(orderId)) || !findButton(message, callback.data)) {
     await answerCallback(botToken, callback.id, "Эта кнопка уже использована или не относится к заявке.", true);
     return jsonResponse({ ok: true });
   }
