@@ -85,6 +85,18 @@ function statusCardText(orderId, status) {
   ].join("\n");
 }
 
+function signCancelToken(orderId, userId, statusMessageId, channelMessageId, botToken) {
+  const payload = Buffer.from(JSON.stringify({
+    orderId,
+    userId: String(userId),
+    statusMessageId: Number(statusMessageId),
+    channelMessageId: Number(channelMessageId),
+    issuedAt: Date.now(),
+  })).toString("base64url");
+  const signature = createHmac("sha256", botToken).update(payload).digest("hex");
+  return `${payload}.${signature}`;
+}
+
 function verifyQuote(quoteToken, currency, botToken) {
   if (typeof quoteToken !== "string") return null;
   const [payload, receivedSignature] = quoteToken.split(".");
@@ -292,6 +304,7 @@ export default async function createOrderHandler(request, env = process.env) {
       cryptoAmount: formatCrypto(cryptoAmount, currency),
       desiredRubles,
       totalRubles,
+      cancelToken: signCancelToken(orderId, user.id, statusMessage.message_id, channelPost.message_id, botToken),
     });
   } catch (error) {
     console.error("Order creation failed", error);

@@ -35,6 +35,10 @@ const createRequestButton = document.querySelector("#create-request");
 const requestSuccess = document.querySelector("#request-success");
 const successCrypto = document.querySelector("#success-crypto");
 const successTotal = document.querySelector("#success-total");
+const cancelOrderButton = document.querySelector("#cancel-order");
+const cancelNote = document.querySelector("#cancel-note");
+const successMessage = document.querySelector(".success-message");
+let activeCancelToken = "";
 
 const MARKUP_RATE = 0.25;
 const FIXED_FEE_RUB = 100;
@@ -375,6 +379,12 @@ createRequestButton.addEventListener("click", async () => {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result?.error || "Не удалось создать заявку.");
+    activeCancelToken = result.cancelToken || "";
+    cancelOrderButton.hidden = !activeCancelToken;
+    cancelOrderButton.disabled = false;
+    cancelOrderButton.textContent = "Отменить";
+    cancelNote.hidden = false;
+    cancelNote.textContent = "Отменить можно до начала проверки оплаты.";
     successCrypto.textContent = `${result.cryptoAmount} ${selectedCurrency}`;
     successTotal.textContent = formatRubles(result.totalRubles);
     requestForm.hidden = true;
@@ -385,6 +395,50 @@ createRequestButton.addEventListener("click", async () => {
   } finally {
     createRequestButton.disabled = false;
     createRequestButton.textContent = "Создать заявку";
+  }
+  if (telegram?.HapticFeedback) telegram.HapticFeedback.impactOccurred("light");
+});
+
+cancelOrderButton.addEventListener("click", async () => {
+  if (!activeCancelToken || cancelOrderButton.disabled) return;
+  cancelOrderButton.disabled = true;
+  cancelOrderButton.textContent = "Отменяем…";
+  cancelNote.hidden = true;
+  try {
+    const response = await fetch("/api/cancel-order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        initData: telegram?.initData || "",
+        cancelToken: activeCancelToken,
+      }),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (response.status === 409) {
+        activeCancelToken = "";
+        cancelOrderButton.hidden = true;
+        cancelNote.textContent = result?.error || "Заявку уже нельзя отменить.";
+        cancelNote.hidden = false;
+        return;
+      }
+      throw new Error(result?.error || "Не удалось отменить заявку.");
+    }
+    activeCancelToken = "";
+    cancelOrderButton.hidden = true;
+    requestSuccess.querySelector("h2").textContent = "Заявка отменена";
+    successMessage.textContent = "Заявка отменена и больше не ожидает оплаты.";
+    document.querySelector("#pay-button").hidden = true;
+    document.querySelector("#cancel-note + .payment-note")?.setAttribute("hidden", "");
+    cancelNote.hidden = true;
+  } catch (error) {
+    cancelNote.textContent = error.message || "Не удалось отменить заявку. Попробуйте ещё раз.";
+    cancelNote.hidden = false;
+  } finally {
+    if (activeCancelToken) {
+      cancelOrderButton.disabled = false;
+      cancelOrderButton.textContent = "Отменить";
+    }
   }
   if (telegram?.HapticFeedback) telegram.HapticFeedback.impactOccurred("light");
 });

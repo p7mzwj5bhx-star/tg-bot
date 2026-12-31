@@ -192,6 +192,8 @@ body {
 .success-amounts span { color: var(--muted); font-size: 13px; }
 .success-amounts strong { text-align: right; }
 .request-success .submit-button { width: 100%; margin-top: 16px; }
+.request-success .cancel-button { margin-top: 10px; border: 1px solid color-mix(in srgb, #ff6b6b 46%, transparent); background: transparent; color: #ff7b7b; }
+.request-success .cancel-button:active { transform: none; filter: none; }
 .payment-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 
 @keyframes appear {
