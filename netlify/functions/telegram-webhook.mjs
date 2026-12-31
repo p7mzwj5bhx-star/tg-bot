@@ -86,6 +86,17 @@ function collapseKeyboard(orderId, userId, legacyUserMessageId, sourceMessageId,
   };
 }
 
+function addressExplorerUrl(order) {
+  const explorerByCurrency = {
+    BTC: "https://mempool.space/ru/address/",
+    LTC: "https://litecoinspace.org/address/",
+    USDT: "https://tronscan.org/#/address/",
+  };
+  const baseUrl = explorerByCurrency[order?.currency];
+  const wallet = typeof order?.wallet === "string" ? order.wallet.trim() : "";
+  return baseUrl && wallet ? `${baseUrl}${encodeURIComponent(wallet)}` : "";
+}
+
 function completedPostText(text) {
   const lines = String(text || "").split(/\r?\n/);
   const user = lines.find((line) => line.startsWith("👤 Пользователь:"));
@@ -318,9 +329,14 @@ export default async function telegramWebhookHandler(request, env = process.env)
       return jsonResponse({ ok: true });
     }
     try {
+      const explorerUrl = addressExplorerUrl(order);
       await telegramCall(botToken, "sendMessage", {
         chat_id: userId,
-        text: `✅ Заявка №${orderId} завершена.`,
+        text: [
+          `✅ Заявка №${orderId} завершена.`,
+          ...(explorerUrl ? ["", `🔎 <a href="${escapeHtml(explorerUrl)}">Проверить транзакции кошелька</a>`] : []),
+        ].join("\n"),
+        parse_mode: "HTML",
         disable_web_page_preview: true,
       });
     } catch (error) {
