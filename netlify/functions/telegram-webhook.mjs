@@ -111,6 +111,7 @@ export default async function telegramWebhookHandler(request, env = process.env)
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
   const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
   const channelId = env.TELEGRAM_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "");
+  const confirmedChannelId = env.TELEGRAM_CONFIRMED_ORDERS_CHAT_ID?.trim().replace(/^['"]|['"]$/g, "") || "-1006047983533";
   if (!botToken || !channelId) return jsonResponse({ error: "Telegram is not configured" }, 503);
 
   if (!sameSecret(request.headers.get("x-telegram-bot-api-secret-token"), webhookSecret(botToken))) {
@@ -180,6 +181,29 @@ export default async function telegramWebhookHandler(request, env = process.env)
   }
 
   const nextStatus = isPay ? "Проверка оплаты" : "Завершена";
+  if (isPay) {
+    const confirmedText = String(callback.message.text || "").replace(
+      "📌 Текущий статус отображается на кнопке ниже.",
+      "📌 Статус: Проверка оплаты",
+    );
+    try {
+      await telegramCall(botToken, "sendMessage", {
+        chat_id: confirmedChannelId,
+        text: `✅ Оплата подтверждена\n\n${confirmedText}`,
+        disable_web_page_preview: true,
+      });
+    } catch (error) {
+      console.error("Confirmed order channel post failed", error);
+      await answerCallback(
+        botToken,
+        callback.id,
+        "Не удалось отправить заявку в новый канал. Проверьте, что бот добавлен туда администратором с правом публикации.",
+        true,
+      );
+      return jsonResponse({ ok: true });
+    }
+  }
+
   const keyboard = statusKeyboard(orderId, userId, userMessageId, isPay ? "review" : "done");
   const channelUpdate = {
     chat_id: callback.message.chat.id,
