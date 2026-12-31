@@ -42,22 +42,30 @@ function findButton(message, callbackData) {
     row.some((button) => button.callback_data === callbackData));
 }
 
-function statusKeyboard(orderId, userId, userMessageId, status) {
-  const base = `${orderId}|${userId}|${userMessageId}`;
-  if (status === "review") {
-    return {
-      inline_keyboard: [
-        [{ text: "🔎 Проверка оплаты", callback_data: `s|${base}|review` }],
-        [{ text: "✅ Завершить заявку", callback_data: `f|${base}` }],
-      ],
-    };
-  }
+function finishKeyboard(orderId, userId, userMessageId) {
   return {
     inline_keyboard: [[{
-      text: "✅ Заявка завершена",
-      callback_data: `s|${base}|done`,
+      text: "✅ Завершить",
+      callback_data: `z|${orderId}|${userId}|${userMessageId}`,
     }]],
   };
+}
+
+function completedPostText(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  const user = lines.find((line) => line.startsWith("👤 Пользователь:"));
+  const payment = lines.find((line) => line.startsWith("💳 Сумма оплаты:"));
+  const crypto = lines.find((line) => line.startsWith("💰 Количество монеты:"));
+  const wallet = lines.find((line) => line.startsWith("👛 Адрес кошелька:"));
+  if (!user || !payment || !crypto || !wallet) return null;
+  return [
+    "🔴 Завершено",
+    "",
+    user,
+    payment,
+    crypto.replace("💰 Количество монеты:", "💰 Сумма крипты:"),
+    wallet,
+  ].join("\n");
 }
 
 function statusCardText(orderId, status) {
@@ -134,17 +142,22 @@ export default async function telegramWebhookHandler(request, env = process.env)
     return jsonResponse({ ok: true });
   }
 
-  if (!callback.message || !isOrdersChat(callback.message.chat, channelId)) {
-    await answerCallback(botToken, callback.id, "Эта кнопка не относится к каналу заявок.", true);
+  const message = callback.message;
+  const isOriginalChannel = Boolean(message && isOrdersChat(message.chat, channelId));
+  const isConfirmedChannel = Boolean(message && isOrdersChat(message.chat, confirmedChannelId));
+  if (!message || (!isOriginalChannel && !isConfirmedChannel)) {
+    await answerCallback(botToken, callback.id, "Эта кнопка не относится к каналам заявок.", true);
     return jsonResponse({ ok: true });
   }
-  if (!String(callback.message.text || "").includes(orderId)) {
+  if (!String(message.text || "").includes(orderId)) {
     await answerCallback(botToken, callback.id, "Не удалось найти заявку в сообщении.", true);
     return jsonResponse({ ok: true });
   }
 
-  if (action === "s" && parts.length === 5 && /^\d{1,20}$/.test(userMessageId || "") && ["review", "done"].includes(state)) {
-    if (!findButton(callback.message, callback.data)) {
+  const isStatus = action === "s" && parts.length === 5 && isOriginalChannel
+    && /^\d{1,20}$/.test(userMessageId || "") && ["review", "done"].includes(state);
+  if (isStatus) {
+    if (!findButton(message, callback.data)) {
       await answerCallback(botToken, callback.id, "Статус этой заявки уже изменился.", true);
       return jsonResponse({ ok: true });
     }
@@ -153,13 +166,15 @@ export default async function telegramWebhookHandler(request, env = process.env)
     return jsonResponse({ ok: true });
   }
 
-  const isPay = action === "p" && parts.length === 4 && /^\d{1,20}$/.test(userMessageId || "");
-  const isFinish = action === "f" && parts.length === 4 && /^\d{1,20}$/.test(userMessageId || "");
-  if (!isPay && !isFinish) {
+  const validIds = parts.length === 4 && /^\d{1,20}$/.test(userMessageId || "");
+  const isPay = action === "p" && validIds && isOriginalChannel;
+  const isFinish = action === "z" && validIds && isConfirmedChannel;
+  const isLegacyFinish = action === "f" && validIds && isOriginalChannel;
+  if (!isPay && !isFinish && !isLegacyFinish) {
     await answerCallback(botToken, callback.id, "Неизвестное действие.", true);
     return jsonResponse({ ok: true });
   }
-  if (!findButton(callback.message, callback.data)) {
+  if (!findButton(message, callback.data)) {
     await answerCallback(botToken, callback.id, "Эта кнопка уже использована.", true);
     return jsonResponse({ ok: true });
   }
@@ -167,7 +182,7 @@ export default async function telegramWebhookHandler(request, env = process.env)
   let member;
   try {
     member = await telegramCall(botToken, "getChatMember", {
-      chat_id: channelId,
+      chat_id: isConfirmedChannel ? confirmedChannelId : channelId,
       user_id: callback.from?.id,
     });
   } catch (error) {
@@ -176,14 +191,13 @@ export default async function telegramWebhookHandler(request, env = process.env)
     return jsonResponse({ ok: true });
   }
   if (!member || !["administrator", "creator"].includes(member.status)) {
-    await answerCallback(botToken, callback.id, "Подтверждать оплату могут только администраторы канала.", true);
+    await answerCallback(botToken, callback.id, "Менять статус могут только администраторы канала.", true);
     return jsonResponse({ ok: true });
   }
 
-  const nextStatus = isPay ? "Проверка оплаты" : "Завершена";
   if (isPay) {
-    const confirmedText = String(callback.message.text || "").replace(
-      "📌 Текущий статус отображается на кнопке ниже.",
+    const confirmedText = String(message.text || "").replace(
+      "📌 После подтверждения заявка перейдёт в канал обработки.",
       "📌 Статус: Проверка оплаты",
     );
     try {
@@ -191,6 +205,7 @@ export default async function telegramWebhookHandler(request, env = process.env)
         chat_id: confirmedChannelId,
         text: `✅ Оплата подтверждена\n\n${confirmedText}`,
         disable_web_page_preview: true,
+        reply_markup: finishKeyboard(orderId, userId, userMessageId),
       });
     } catch (error) {
       console.error("Confirmed order channel post failed", error);
@@ -202,27 +217,65 @@ export default async function telegramWebhookHandler(request, env = process.env)
       );
       return jsonResponse({ ok: true });
     }
-  }
-
-  const keyboard = statusKeyboard(orderId, userId, userMessageId, isPay ? "review" : "done");
-  const channelUpdate = {
-    chat_id: callback.message.chat.id,
-    message_id: callback.message.message_id,
-    reply_markup: keyboard,
-  };
-  try {
-    await telegramCall(botToken, "editMessageReplyMarkup", channelUpdate);
-    const delivered = await updateUserCard(botToken, userId, userMessageId, orderId, nextStatus);
+    try {
+      await telegramCall(botToken, "editMessageReplyMarkup", {
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+    } catch (error) {
+      console.error("Original order keyboard cleanup failed", error);
+    }
+    const delivered = await updateUserCard(botToken, userId, userMessageId, orderId, "Проверка оплаты");
     await answerCallback(
       botToken,
       callback.id,
-      delivered ? `Пользователю отправлен статус: ${nextStatus}.` : `Статус обновлён, но сообщение пользователю не доставлено.`,
+      delivered ? "Заявка отправлена во второй канал. Статус пользователя: Проверка оплаты." : "Заявка отправлена, но статус пользователю доставить не удалось.",
       !delivered,
     );
-  } catch (error) {
-    console.error("Telegram order status update failed", error);
-    await answerCallback(botToken, callback.id, "Не удалось обновить заявку. Попробуйте ещё раз.", true);
+    return jsonResponse({ ok: true });
   }
+
+  if (isFinish) {
+    const compactText = completedPostText(message.text);
+    if (!compactText) {
+      await answerCallback(botToken, callback.id, "Не удалось собрать краткий пост заявки.", true);
+      return jsonResponse({ ok: true });
+    }
+    try {
+      await telegramCall(botToken, "editMessageText", {
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        text: compactText,
+        reply_markup: { inline_keyboard: [] },
+        disable_web_page_preview: true,
+      });
+    } catch (error) {
+      console.error("Completed order post update failed", error);
+      await answerCallback(botToken, callback.id, "Не удалось завершить заявку в канале.", true);
+      return jsonResponse({ ok: true });
+    }
+    const delivered = await updateUserCard(botToken, userId, userMessageId, orderId, "Завершена");
+    await answerCallback(
+      botToken,
+      callback.id,
+      delivered ? "Заявка завершена." : "Пост сокращён, но статус пользователю доставить не удалось.",
+      !delivered,
+    );
+    return jsonResponse({ ok: true });
+  }
+
+  try {
+    await telegramCall(botToken, "editMessageReplyMarkup", {
+      chat_id: message.chat.id,
+      message_id: message.message_id,
+      reply_markup: { inline_keyboard: [] },
+    });
+  } catch (error) {
+    console.error("Legacy order keyboard cleanup failed", error);
+  }
+  const delivered = await updateUserCard(botToken, userId, userMessageId, orderId, "Завершена");
+  await answerCallback(botToken, callback.id, delivered ? "Заявка завершена." : "Статус пользователю доставить не удалось.", !delivered);
   return jsonResponse({ ok: true });
 }
 

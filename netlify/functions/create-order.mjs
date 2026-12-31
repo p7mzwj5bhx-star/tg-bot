@@ -190,7 +190,7 @@ export default async function createOrderHandler(request, env = process.env) {
       `🔢 ID заявки: <code>${escapeHtml(orderId)}</code>`,
       "",
       `⌚ Время создания: <code>${escapeHtml(createdAt)}</code>`,
-      "📌 Текущий статус отображается на кнопке ниже.",
+      "📌 После подтверждения заявка перейдёт в канал обработки.",
     ].join("\n");
 
     // Install the callback webhook automatically so the channel buttons work after deployment.
