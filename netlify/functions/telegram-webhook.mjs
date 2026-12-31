@@ -42,11 +42,35 @@ function findButton(message, callbackData) {
     row.some((button) => button.callback_data === callbackData));
 }
 
-function finishKeyboard(orderId, userId, userMessageId) {
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;",
+  })[char]);
+}
+
+function finishKeyboard(orderId, userId, userMessageId, sourceMessageId) {
   return {
     inline_keyboard: [[{
       text: "✅ Завершить",
-      callback_data: `z|${orderId}|${userId}|${userMessageId}`,
+      callback_data: `z|${orderId}|${userId}|${userMessageId}|${sourceMessageId}`,
+    }]],
+  };
+}
+
+function expandKeyboard(orderId, userId, userMessageId, sourceMessageId) {
+  return {
+    inline_keyboard: [[{
+      text: "🔽 Развернуть заявку",
+      callback_data: `e|${orderId}|${userId}|${userMessageId}|${sourceMessageId}`,
+    }]],
+  };
+}
+
+function collapseKeyboard(orderId, userId, userMessageId, sourceMessageId, compactMessageId) {
+  return {
+    inline_keyboard: [[{
+      text: "🔼 Свернуть заявку",
+      callback_data: `x|${orderId}|${userId}|${userMessageId}|${sourceMessageId}|${compactMessageId}`,
     }]],
   };
 }
@@ -58,13 +82,14 @@ function completedPostText(text) {
   const crypto = lines.find((line) => line.startsWith("💰 Количество монеты:"));
   const wallet = lines.find((line) => line.startsWith("👛 Адрес кошелька:"));
   if (!user || !payment || !crypto || !wallet) return null;
+  const value = (line, prefix) => escapeHtml(line.slice(prefix.length).trim());
   return [
-    "🔴 Завершено",
+    "🔴 <b>Завершено</b>",
     "",
-    user,
-    payment,
-    crypto.replace("💰 Количество монеты:", "💰 Сумма крипты:"),
-    wallet,
+    `👤 Пользователь: <code>${value(user, "👤 Пользователь:")}</code>`,
+    `💳 Сумма оплаты: <code>${value(payment, "💳 Сумма оплаты:")}</code>`,
+    `💰 Сумма крипты: <code>${value(crypto, "💰 Количество монеты:")}</code>`,
+    `👛 Адрес кошелька: <code>${value(wallet, "👛 Адрес кошелька:")}</code>`,
   ].join("\n");
 }
 
@@ -136,7 +161,7 @@ export default async function telegramWebhookHandler(request, env = process.env)
   if (!callback?.id || typeof callback.data !== "string") return jsonResponse({ ok: true });
 
   const parts = callback.data.split("|");
-  const [action, orderId, userId, userMessageId, state] = parts;
+  const [action, orderId, userId, userMessageId, extraId, compactMessageId] = parts;
   if (!/^ORD-[A-F0-9]{8}$/.test(orderId || "") || !/^\d{1,20}$/.test(userId || "")) {
     await answerCallback(botToken, callback.id, "Некорректная заявка.", true);
     return jsonResponse({ ok: true });
@@ -149,28 +174,33 @@ export default async function telegramWebhookHandler(request, env = process.env)
     await answerCallback(botToken, callback.id, "Эта кнопка не относится к каналам заявок.", true);
     return jsonResponse({ ok: true });
   }
-  if (!String(message.text || "").includes(orderId)) {
+  if (action !== "e" && !String(message.text || "").includes(orderId)) {
     await answerCallback(botToken, callback.id, "Не удалось найти заявку в сообщении.", true);
     return jsonResponse({ ok: true });
   }
 
   const isStatus = action === "s" && parts.length === 5 && isOriginalChannel
-    && /^\d{1,20}$/.test(userMessageId || "") && ["review", "done"].includes(state);
+    && /^\d{1,20}$/.test(userMessageId || "") && ["review", "done"].includes(extraId);
   if (isStatus) {
     if (!findButton(message, callback.data)) {
       await answerCallback(botToken, callback.id, "Статус этой заявки уже изменился.", true);
       return jsonResponse({ ok: true });
     }
-    const status = state === "review" ? "Проверка оплаты" : "Завершена";
+    const status = extraId === "review" ? "Проверка оплаты" : "Завершена";
     await answerCallback(botToken, callback.id, `Статус заявки: ${status}.`, true);
     return jsonResponse({ ok: true });
   }
 
-  const validIds = parts.length === 4 && /^\d{1,20}$/.test(userMessageId || "");
-  const isPay = action === "p" && validIds && isOriginalChannel;
-  const isFinish = action === "z" && validIds && isConfirmedChannel;
-  const isLegacyFinish = action === "f" && validIds && isOriginalChannel;
-  if (!isPay && !isFinish && !isLegacyFinish) {
+  const validUserMessageId = /^\d{1,20}$/.test(userMessageId || "");
+  const isPay = action === "p" && parts.length === 4 && validUserMessageId && isOriginalChannel;
+  const isFinish = action === "z" && parts.length === 5 && validUserMessageId
+    && /^\d{1,20}$/.test(extraId || "") && isConfirmedChannel;
+  const isExpand = action === "e" && parts.length === 5 && validUserMessageId
+    && /^\d{1,20}$/.test(extraId || "") && isConfirmedChannel;
+  const isCollapse = action === "x" && parts.length === 6 && validUserMessageId
+    && /^\d{1,20}$/.test(extraId || "") && /^\d{1,20}$/.test(compactMessageId || "") && isConfirmedChannel;
+  const isLegacyFinish = action === "f" && parts.length === 4 && validUserMessageId && isOriginalChannel;
+  if (!isPay && !isFinish && !isExpand && !isCollapse && !isLegacyFinish) {
     await answerCallback(botToken, callback.id, "Неизвестное действие.", true);
     return jsonResponse({ ok: true });
   }
@@ -205,7 +235,7 @@ export default async function telegramWebhookHandler(request, env = process.env)
         chat_id: confirmedChannelId,
         text: `✅ Оплата подтверждена\n\n${confirmedText}`,
         disable_web_page_preview: true,
-        reply_markup: finishKeyboard(orderId, userId, userMessageId),
+        reply_markup: finishKeyboard(orderId, userId, userMessageId, message.message_id),
       });
     } catch (error) {
       console.error("Confirmed order channel post failed", error);
@@ -247,7 +277,8 @@ export default async function telegramWebhookHandler(request, env = process.env)
         chat_id: message.chat.id,
         message_id: message.message_id,
         text: compactText,
-        reply_markup: { inline_keyboard: [] },
+        parse_mode: "HTML",
+        reply_markup: expandKeyboard(orderId, userId, userMessageId, extraId),
         disable_web_page_preview: true,
       });
     } catch (error) {
@@ -262,6 +293,59 @@ export default async function telegramWebhookHandler(request, env = process.env)
       delivered ? "Заявка завершена." : "Пост сокращён, но статус пользователю доставить не удалось.",
       !delivered,
     );
+    return jsonResponse({ ok: true });
+  }
+
+  if (isExpand) {
+    let expandedCopy;
+    try {
+      expandedCopy = await telegramCall(botToken, "copyMessage", {
+        chat_id: confirmedChannelId,
+        from_chat_id: channelId,
+        message_id: Number(extraId),
+        reply_markup: collapseKeyboard(orderId, userId, userMessageId, extraId, message.message_id),
+      });
+      await telegramCall(botToken, "editMessageReplyMarkup", {
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+        reply_markup: { inline_keyboard: [] },
+      });
+    } catch (error) {
+      console.error("Expanded order copy failed", error);
+      if (expandedCopy?.message_id) {
+        try {
+          await telegramCall(botToken, "deleteMessage", {
+            chat_id: confirmedChannelId,
+            message_id: expandedCopy.message_id,
+          });
+        } catch (cleanupError) {
+          console.error("Expanded order cleanup failed", cleanupError);
+        }
+      }
+      await answerCallback(botToken, callback.id, "Не удалось развернуть заявку.", true);
+      return jsonResponse({ ok: true });
+    }
+    await answerCallback(botToken, callback.id, "Заявка развернута. Кнопка сворачивания — в полном посте ниже.");
+    return jsonResponse({ ok: true });
+  }
+
+  if (isCollapse) {
+    try {
+      await telegramCall(botToken, "deleteMessage", {
+        chat_id: message.chat.id,
+        message_id: message.message_id,
+      });
+      await telegramCall(botToken, "editMessageReplyMarkup", {
+        chat_id: confirmedChannelId,
+        message_id: Number(compactMessageId),
+        reply_markup: expandKeyboard(orderId, userId, userMessageId, extraId),
+      });
+    } catch (error) {
+      console.error("Expanded order collapse failed", error);
+      await answerCallback(botToken, callback.id, "Не удалось свернуть заявку.", true);
+      return jsonResponse({ ok: true });
+    }
+    await answerCallback(botToken, callback.id, "Заявка свёрнута.");
     return jsonResponse({ ok: true });
   }
 
