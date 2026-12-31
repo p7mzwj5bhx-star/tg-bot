@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import {
   claimReview,
+  getOrderExpiresAt,
   getOrder,
   hasOrderStore,
   releaseReview,
@@ -205,6 +206,32 @@ export default async function telegramWebhookHandler(request, env = process.env)
   if (isPay) {
     if (Number(order.channelMessageId) !== Number(message.message_id)) {
       await answerCallback(botToken, callback.id, "Эта кнопка не относится к сохранённой заявке.", true);
+      return jsonResponse({ ok: true });
+    }
+    if (order.status === "waiting" && getOrderExpiresAt(order) <= Date.now()) {
+      const expiredOrder = {
+        ...order,
+        status: "expired",
+        expiresAt: new Date(getOrderExpiresAt(order)).toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      try {
+        const transitioned = await transitionOrder(env, orderId, "waiting", expiredOrder);
+        if (transitioned) {
+          try {
+            await telegramCall(botToken, "editMessageReplyMarkup", {
+              chat_id: message.chat.id,
+              message_id: Number(message.message_id),
+              reply_markup: { inline_keyboard: [] },
+            });
+          } catch (error) {
+            console.error("Expired order keyboard cleanup failed", error);
+          }
+        }
+      } catch (error) {
+        console.error("Order expiration update failed", error);
+      }
+      await answerCallback(botToken, callback.id, "Время на оплату истекло. Заявка закрыта.", true);
       return jsonResponse({ ok: true });
     }
     if (order.status === "review") {

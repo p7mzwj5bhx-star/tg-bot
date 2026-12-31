@@ -43,6 +43,7 @@ const cancelNote = document.querySelector("#cancel-note");
 const backToCurrenciesButton = document.querySelector("#back-to-currencies");
 const successMessage = document.querySelector(".success-message");
 const orderStatusOutput = document.querySelector("#order-status");
+const orderCountdown = document.querySelector("#order-countdown");
 const paymentNote = document.querySelector("#payment-note");
 const payButton = document.querySelector("#pay-button");
 const newOrderButton = document.querySelector("#new-order");
@@ -50,6 +51,7 @@ let activeCancelToken = "";
 let activeOrderId = "";
 let activeOrder = null;
 let orderStatusTimer = null;
+let orderCountdownTimer = null;
 let choosingNewOrder = false;
 
 const MARKUP_RATE = 0.25;
@@ -70,7 +72,38 @@ const ORDER_STATUS_LABELS = {
   review: "Проверка оплаты",
   completed: "Завершена",
   cancelled: "Отменена",
+  expired: "Время оплаты истекло",
 };
+
+function updateOrderCountdown(order) {
+  if (orderCountdownTimer) clearInterval(orderCountdownTimer);
+  orderCountdownTimer = null;
+  if (order.status !== "waiting" || !order.expiresAt) {
+    orderCountdown.hidden = true;
+    return;
+  }
+  const expiresAt = Date.parse(order.expiresAt);
+  if (!Number.isFinite(expiresAt)) {
+    orderCountdown.hidden = true;
+    return;
+  }
+  const render = () => {
+    const remaining = Math.max(0, expiresAt - Date.now());
+    const minutes = Math.floor(remaining / 60000);
+    const seconds = Math.floor((remaining % 60000) / 1000);
+    orderCountdown.hidden = false;
+    orderCountdown.textContent = remaining > 0
+      ? `⏳ Осталось на оплату: ${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
+      : "⏳ Время оплаты истекло. Обновляем статус…";
+    if (remaining <= 0) {
+      clearInterval(orderCountdownTimer);
+      orderCountdownTimer = null;
+      refreshOrderStatus();
+    }
+  };
+  render();
+  if (expiresAt > Date.now()) orderCountdownTimer = setInterval(render, 1000);
+}
 
 function setPurchaseEnabled(enabled) {
   buyButton.disabled = !enabled;
@@ -97,13 +130,14 @@ function showOrderStatus(order) {
   orderStatusOutput.textContent = label;
   orderStatusOutput.dataset.status = order.status || "";
   successMark.dataset.status = order.status || "";
-  successMark.textContent = order.status === "review" ? "⌛" : order.status === "cancelled" ? "×" : "✓";
+  successMark.textContent = order.status === "review" ? "⌛" : ["cancelled", "expired"].includes(order.status) ? "×" : "✓";
   requestPanel.hidden = false;
   requestForm.hidden = true;
   requestSuccess.hidden = false;
   const purchaseLocked = order.status === "waiting" || order.status === "review";
   setPurchaseEnabled(!purchaseLocked);
   backToCurrenciesButton.hidden = purchaseLocked;
+  updateOrderCountdown(order);
   activeCancelToken = order.cancelToken || "";
 
   if (order.status === "waiting") {
@@ -128,6 +162,14 @@ function showOrderStatus(order) {
   } else if (order.status === "completed") {
     requestSuccess.querySelector("h2").textContent = "Заявка завершена";
     successMessage.textContent = "Заявка завершена. Вы можете создать следующую.";
+    cancelOrderButton.hidden = true;
+    cancelNote.hidden = true;
+    payButton.hidden = true;
+    paymentNote.hidden = true;
+    newOrderButton.hidden = false;
+  } else if (order.status === "expired") {
+    requestSuccess.querySelector("h2").textContent = "Время на оплату истекло";
+    successMessage.textContent = "Заявка больше не ожидает оплату. Вы можете создать новую.";
     cancelOrderButton.hidden = true;
     cancelNote.hidden = true;
     payButton.hidden = true;

@@ -1,5 +1,12 @@
 import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
-import { deleteOrder, getReviewOrder, hasOrderStore, releaseReview, saveOrder } from "../../lib/order-state.mjs";
+import {
+  deleteOrder,
+  getReviewOrder,
+  hasOrderStore,
+  ORDER_PAYMENT_TTL_MS,
+  releaseReview,
+  saveOrder,
+} from "../../lib/order-state.mjs";
 
 const COIN_IDS = { BTC: "bitcoin", LTC: "litecoin", USDT: "tether" };
 const MARKUP_RATE = 0.25;
@@ -187,7 +194,9 @@ export default async function createOrderHandler(request, env = process.env) {
     }
     const totalRubles = Math.round(cryptoAmount * rapiraRublesPerCoin * (1 + MARKUP_RATE) + FIXED_FEE_RUB);
     const orderId = `ORD-${randomUUID().slice(0, 8).toUpperCase()}`;
-    const createdAt = new Date().toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
+    const createdAtDate = new Date();
+    const createdAt = createdAtDate.toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
+    const expiresAt = new Date(createdAtDate.getTime() + ORDER_PAYMENT_TTL_MS).toISOString();
     const markupRubles = cryptoAmount * rapiraRublesPerCoin * MARKUP_RATE;
     const fullName = [user.first_name, user.last_name].filter(Boolean).join(" ") || "Пользователь Telegram";
     const username = user.username ? ` (@${escapeHtml(user.username)})` : "";
@@ -250,7 +259,8 @@ export default async function createOrderHandler(request, env = process.env) {
         cryptoAmount: formatCrypto(cryptoAmount, currency),
         totalRubles,
         channelMessageId: Number(channelPost.message_id),
-        createdAt: new Date().toISOString(),
+        createdAt: createdAtDate.toISOString(),
+        expiresAt,
         updatedAt: new Date().toISOString(),
       });
     } catch (error) {
@@ -280,6 +290,7 @@ export default async function createOrderHandler(request, env = process.env) {
       cryptoAmount: formatCrypto(cryptoAmount, currency),
       desiredRubles,
       totalRubles,
+      expiresAt,
       cancelToken: signCancelToken(orderId, user.id, channelPost.message_id, botToken),
     });
   } catch (error) {
