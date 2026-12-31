@@ -78,6 +78,7 @@ body {
 }
 
 .action:active { transform: scale(.985); filter: brightness(.97); }
+.action:disabled, .currency-button:disabled { opacity: .48; cursor: not-allowed; transform: none; filter: none; }
 .action-primary { background: var(--accent); color: var(--accent-text); box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 20%, transparent); }
 .action-secondary { background: var(--card); color: var(--text); box-shadow: 0 2px 12px rgb(22 35 64 / 5%); }
 

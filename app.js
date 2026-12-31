@@ -7,6 +7,7 @@ if (telegram) {
 
 const buyButton = document.querySelector("#buy-button");
 const currencyOptions = document.querySelector("#currency-options");
+const currencyButtons = [...document.querySelectorAll(".currency-button")];
 const requestPanel = document.querySelector("#request-panel");
 const requestTitle = document.querySelector("#request-title");
 const rateStatus = document.querySelector("#rate-status");
@@ -38,6 +39,7 @@ const successCrypto = document.querySelector("#success-crypto");
 const successTotal = document.querySelector("#success-total");
 const cancelOrderButton = document.querySelector("#cancel-order");
 const cancelNote = document.querySelector("#cancel-note");
+const backToCurrenciesButton = document.querySelector("#back-to-currencies");
 const successMessage = document.querySelector(".success-message");
 const orderStatusOutput = document.querySelector("#order-status");
 const paymentNote = document.querySelector("#payment-note");
@@ -67,6 +69,19 @@ const ORDER_STATUS_LABELS = {
   cancelled: "Отменена",
 };
 
+function setPurchaseEnabled(enabled) {
+  buyButton.disabled = !enabled;
+  buyButton.setAttribute("aria-disabled", String(!enabled));
+  currencyButtons.forEach((button) => {
+    button.disabled = !enabled;
+    button.setAttribute("aria-disabled", String(!enabled));
+  });
+  if (!enabled) {
+    currencyOptions.hidden = true;
+    buyButton.setAttribute("aria-expanded", "false");
+  }
+}
+
 function showOrderStatus(order) {
   if (!order) return;
   activeOrder = order;
@@ -83,8 +98,9 @@ function showOrderStatus(order) {
   requestPanel.hidden = false;
   requestForm.hidden = true;
   requestSuccess.hidden = false;
-  currencyOptions.hidden = true;
-  buyButton.setAttribute("aria-expanded", "false");
+  const purchaseLocked = order.status === "waiting" || order.status === "review";
+  setPurchaseEnabled(!purchaseLocked);
+  backToCurrenciesButton.hidden = purchaseLocked;
   activeCancelToken = order.cancelToken || "";
 
   if (order.status === "waiting") {
@@ -415,8 +431,9 @@ buyButton.addEventListener("click", () => {
 
 document.querySelectorAll(".currency-button").forEach((button) => {
   button.addEventListener("click", () => {
+    if (button.disabled) return;
     const choice = button.textContent.trim();
-    if (!activeOrderId || choosingNewOrder) {
+    if (!activeOrderId || choosingNewOrder || activeOrder?.status === "cancelled" || activeOrder?.status === "completed") {
       choosingNewOrder = true;
       activeOrder = null;
       activeOrderId = "";
@@ -568,6 +585,7 @@ newOrderButton.addEventListener("click", () => {
   activeOrder = null;
   activeOrderId = "";
   activeCancelToken = "";
+  setPurchaseEnabled(true);
   if (orderStatusTimer) clearInterval(orderStatusTimer);
   orderStatusTimer = null;
   requestPanel.hidden = true;
