@@ -66,7 +66,7 @@ async function telegramCall(botToken, method, payload) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(3500),
+    signal: AbortSignal.timeout(2200),
   });
   const result = await response.json();
   if (!response.ok || !result.ok) {
@@ -125,6 +125,17 @@ export default async function createOrderHandler(request, env = process.env) {
   }
   const user = verifyTelegramInitData(body.initData, botToken);
   if (!user?.id) return jsonError("Откройте приложение через Telegram и попробуйте снова.", 401);
+
+  let userChat;
+  try {
+    userChat = await telegramCall(botToken, "getChat", { chat_id: String(user.id) });
+  } catch (error) {
+    console.error("Telegram active order lookup failed", error);
+    return jsonError("Не удалось проверить статус предыдущей заявки. Попробуйте ещё раз.", 503);
+  }
+  if (/Статус: Проверка оплаты/.test(userChat?.pinned_message?.text || "")) {
+    return jsonError("У вас уже есть заявка на проверке оплаты. Новую можно создать после её завершения.", 409);
+  }
 
   const { currency, wallet, amountMode, amount } = body;
   const amountValue = Number(amount);
@@ -230,8 +241,9 @@ export default async function createOrderHandler(request, env = process.env) {
     const statusMessage = userStatus.value;
 
     const callbackBase = `${orderId}|${Number(user.id)}|${Number(statusMessage.message_id)}`;
+    let channelPost;
     try {
-      await telegramCall(botToken, "sendMessage", {
+      channelPost = await telegramCall(botToken, "sendMessage", {
         chat_id: channelId,
         text,
         parse_mode: "HTML",
@@ -243,8 +255,28 @@ export default async function createOrderHandler(request, env = process.env) {
           }]],
         },
       });
+      await telegramCall(botToken, "editMessageReplyMarkup", {
+        chat_id: String(user.id),
+        message_id: Number(statusMessage.message_id),
+        reply_markup: {
+          inline_keyboard: [[{
+            text: "✖️ Отменить заявку",
+            callback_data: `c|${orderId}|${Number(user.id)}|${Number(statusMessage.message_id)}|${Number(channelPost.message_id)}`,
+          }]],
+        },
+      });
     } catch (error) {
       console.error("Telegram order post failed", error);
+      if (channelPost?.message_id) {
+        try {
+          await telegramCall(botToken, "deleteMessage", {
+            chat_id: channelId,
+            message_id: Number(channelPost.message_id),
+          });
+        } catch (cleanupError) {
+          console.error("Telegram order cleanup failed", cleanupError);
+        }
+      }
       try {
         await telegramCall(botToken, "deleteMessage", {
           chat_id: String(user.id),
