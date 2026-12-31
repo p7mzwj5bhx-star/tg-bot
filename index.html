@@ -12,10 +12,9 @@
   </head>
   <body>
     <main class="screen">
-      <section class="welcome" aria-labelledby="welcome-title">
+      <section class="welcome" aria-label="Главная">
         <div class="mark" aria-hidden="true">М</div>
         <p class="eyebrow">Добро пожаловать</p>
-        <h1 id="welcome-title">Чем можем помочь?</h1>
         <p class="intro">Выберите, что хотите сделать</p>
 
         <div class="actions">
@@ -28,6 +27,15 @@
             <span class="chevron" aria-hidden="true">›</span>
           </button>
 
+          <section class="currency-panel" id="currency-options" aria-labelledby="currency-title" hidden>
+            <h2 id="currency-title">Выберите валюту</h2>
+            <div class="currency-list">
+              <button class="currency-button" type="button">BTC</button>
+              <button class="currency-button" type="button">LTC</button>
+              <button class="currency-button" type="button">USDT (TRC20)</button>
+            </div>
+          </section>
+
           <button class="action action-secondary" id="operator-button" type="button">
             <span class="action-icon chat-icon" aria-hidden="true">···</span>
             <span class="action-copy">
@@ -37,15 +45,6 @@
             <span class="chevron" aria-hidden="true">›</span>
           </button>
         </div>
-
-        <section class="currency-panel" id="currency-options" aria-labelledby="currency-title" hidden>
-          <h2 id="currency-title">Выберите валюту</h2>
-          <div class="currency-list">
-            <button class="currency-button" type="button">BTC</button>
-            <button class="currency-button" type="button">LTC</button>
-            <button class="currency-button" type="button">USDT (TRC20)</button>
-          </div>
-        </section>
 
         <section class="request-panel" id="request-panel" aria-labelledby="request-title" hidden>
           <button class="back-button" id="back-to-currencies" type="button">‹ Назад к валютам</button>
