@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 
 const COIN_IDS = { BTC: "bitcoin", LTC: "litecoin", USDT: "tether" };
 const MARKUP_RATE = 0.25;
@@ -55,6 +55,34 @@ function formatRubles(value, fractionDigits = 0) {
 
 function coinName(currency) {
   return { BTC: "Bitcoin", LTC: "Litecoin", USDT: "USDT (TRC20)" }[currency];
+}
+
+function telegramWebhookSecret(botToken) {
+  return createHash("sha256").update(`tg-bot-webhook:${botToken}`).digest("hex");
+}
+
+async function telegramCall(botToken, method, payload) {
+  const response = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(3500),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) {
+    throw new Error(result.description || `Telegram returned HTTP ${response.status}`);
+  }
+  return result.result;
+}
+
+function statusCardText(orderId, status) {
+  return [
+    `🧾 Заявка №${orderId}`,
+    "",
+    `📌 Статус: ${status}`,
+    "",
+    "После оплаты отправьте чек оператору.",
+  ].join("\n");
 }
 
 function verifyQuote(quoteToken, currency, botToken) {
@@ -162,27 +190,70 @@ export default async function createOrderHandler(request, env = process.env) {
       `🔢 ID заявки: <code>${escapeHtml(orderId)}</code>`,
       "",
       `⌚ Время создания: <code>${escapeHtml(createdAt)}</code>`,
-      "💲 Оплачена: нет ❌",
+      "📌 Текущий статус отображается на кнопке ниже.",
     ].join("\n");
-    let telegramResponse;
+
+    // Install the callback webhook automatically so the channel buttons work after deployment.
+    const webhookUrl = new URL("/api/telegram-webhook", request.url).toString();
+    const [webhookSetup, userStatus] = await Promise.allSettled([
+      telegramCall(botToken, "setWebhook", {
+        url: webhookUrl,
+        secret_token: telegramWebhookSecret(botToken),
+        allowed_updates: ["callback_query"],
+      }),
+      telegramCall(botToken, "sendMessage", {
+        chat_id: String(user.id),
+        text: statusCardText(orderId, "Ожидает оплаты"),
+        disable_web_page_preview: true,
+      }),
+    ]);
+    if (webhookSetup.status === "rejected") {
+      const error = webhookSetup.reason;
+      console.error("Telegram webhook setup failed", error);
+      if (userStatus.status === "fulfilled") {
+        try {
+          await telegramCall(botToken, "deleteMessage", {
+            chat_id: String(user.id),
+            message_id: Number(userStatus.value.message_id),
+          });
+        } catch (cleanupError) {
+          console.error("Telegram orphan status cleanup failed", cleanupError);
+        }
+      }
+      return jsonError("Не удалось настроить обновление статуса заявки. Попробуйте ещё раз.", 502);
+    }
+    if (userStatus.status === "rejected") {
+      const error = userStatus.reason;
+      console.error("Telegram user status message failed", error);
+      return jsonError("Не удалось отправить карточку статуса. Откройте чат с ботом, нажмите /start и повторите создание заявки.", 502);
+    }
+    const statusMessage = userStatus.value;
+
+    const callbackBase = `${orderId}|${Number(user.id)}|${Number(statusMessage.message_id)}`;
     try {
-      telegramResponse = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: channelId, text, parse_mode: "HTML", disable_web_page_preview: true }),
-        signal: AbortSignal.timeout(4500),
+      await telegramCall(botToken, "sendMessage", {
+        chat_id: channelId,
+        text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_markup: {
+          inline_keyboard: [[{
+            text: "✅ Подтвердить оплату",
+            callback_data: `p|${callbackBase}`,
+          }]],
+        },
       });
     } catch (error) {
-      const timedOut = error?.name === "TimeoutError" || /timeout/i.test(error?.message || "");
-      return jsonError(timedOut
-        ? "Telegram не ответил вовремя. Заявка не подтверждена, попробуйте повторить отправку."
-        : "Не удалось подключиться к Telegram. Заявка не подтверждена.", 502);
-    }
-    const telegramResult = await telegramResponse.json();
-    if (!telegramResponse.ok || !telegramResult.ok) {
-      console.error("Telegram order post failed", telegramResult.description || telegramResponse.status);
-      const reason = telegramResult.description || `HTTP ${telegramResponse.status}`;
-      return jsonError(`Telegram не принял заявку: ${reason}`, 502);
+      console.error("Telegram order post failed", error);
+      try {
+        await telegramCall(botToken, "deleteMessage", {
+          chat_id: String(user.id),
+          message_id: Number(statusMessage.message_id),
+        });
+      } catch (cleanupError) {
+        console.error("Telegram orphan status cleanup failed", cleanupError);
+      }
+      return jsonError(`Telegram не принял заявку: ${error.message}`, 502);
     }
     return Response.json({
       orderId,
